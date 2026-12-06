@@ -64,3 +64,28 @@ def test_head_after_title_page_opens_division(tmp_path):
     # le texte de la page de titre est dans un <ab>, pas directement dans le <div>
     assert (title_page.text or "").strip() == "" and title_page.find(f"{TEI}ab") is not None
     assert divs[1].find(f"{TEI}head") is not None
+
+
+def orphan_lines(vpos: int, *lines: str) -> str:
+    """Lignes hors zone, comme dans le bloc factice d'eScriptorium (sans TAGREFS)."""
+    content = "".join(
+        f'<TextLine TAGREFS="LT1" HPOS="80" VPOS="{vpos + 40 * i}" WIDTH="800" HEIGHT="35">'
+        f'<String CONTENT="{l}"/></TextLine>'
+        for i, l in enumerate(lines)
+    )
+    return f'<TextBlock ID="eSc_dummyblock_">{content}</TextBlock>'
+
+
+def test_lines_outside_any_zone_are_kept(tmp_path):
+    # page sans aucune zone : le texte ne doit pas disparaitre
+    body = convert(tmp_path, block("BT1", 100, "premiere page"), orphan_lines(100, "derniere ligne", "FIN."))
+    text = "".join(body.itertext())
+    assert "derniere ligne" in text and "FIN." in text
+    pbs = body.findall(f".//{TEI}pb")
+    assert len(pbs) == 2
+
+
+def test_short_orphan_lines_are_noise(tmp_path):
+    body = convert(tmp_path, block("BT1", 100, "texte") + orphan_lines(900, "¬", "2"))
+    text = "".join(body.itertext())
+    assert "¬" not in text and "2" not in text

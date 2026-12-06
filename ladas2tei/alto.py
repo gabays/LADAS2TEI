@@ -239,9 +239,15 @@ def blocks_from_unlabeled_lines(lines: Sequence[AltoBlock], containers: Sequence
     :rtype: list[AltoBlock]
     """
     recovered = []
+    orphans = []
     for line in lines:
         container = smallest_containing_block(line, containers)
         if container is None:
+            # Ligne hors de toute zone (zone manquee par l'analyse de mise en page) :
+            # conservee plutot que perdue, voir orphan_block.
+            # Les lignes de 2 caracteres ou moins hors zone sont du bruit (tache, chiffre isole, cesure).
+            if len("".join(line.lines).replace(" ", "")) > 2:
+                orphans.append(line)
             continue
         recovered.append(
             AltoBlock(
@@ -254,7 +260,38 @@ def blocks_from_unlabeled_lines(lines: Sequence[AltoBlock], containers: Sequence
                 height=line.height,
             )
         )
+    if orphans:
+        recovered.append(orphan_block(orphans))
     return recovered
+
+
+def orphan_block(lines: Sequence[AltoBlock]) -> AltoBlock:
+    """Regroupe les lignes hors de toute zone en un paragraphe de texte principal.
+
+    Sans cela, le texte d'une page dont l'analyse de mise en page n'a trouve aucune zone
+    (ou d'une zone manquee) disparaitrait de la TEI.
+
+    :param lines: lignes sans conteneur, une ligne par AltoBlock.
+    :type lines: Sequence[AltoBlock]
+
+    :return: Bloc MainZone-P contenant les lignes dans l'ordre vertical, avec leur boite englobante.
+    :rtype: AltoBlock
+    """
+    ordered = sorted(lines, key=lambda line: (line.vpos or 0, line.hpos or 0))
+    boxes = [line for line in ordered if None not in (line.hpos, line.vpos, line.width, line.height)]
+    left = min((line.hpos for line in boxes), default=None)
+    top = min((line.vpos for line in boxes), default=None)
+    right = max((line.hpos + line.width for line in boxes), default=None)
+    bottom = max((line.vpos + line.height for line in boxes), default=None)
+    return AltoBlock(
+        label="MainZone-P",
+        lines=tuple(text for line in ordered for text in line.lines),
+        block_id=ordered[0].block_id,
+        hpos=left,
+        vpos=top,
+        width=None if left is None else right - left,
+        height=None if top is None else bottom - top,
+    )
 
 
 def recovered_label(container_label: str) -> str:
