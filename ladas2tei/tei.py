@@ -57,10 +57,13 @@ def build_tei(
 
     # Les pages sont ajoutees dans l'ordre, avec un pb avant leurs blocs.
     for page in pages:
-        current_div.append(page_break(page))
+        context.pending_pb = page_break(page)
+        if context.theatre:
+            context.flush_pb()
         for block in page.blocks:
             context.add_block(block)
         context.flush_drop_capital()
+        context.flush_pb()
 
     return ET.ElementTree(root)
 
@@ -114,6 +117,7 @@ class ConversionContext:
     graphic_part_targets: list[ET._Element] = field(default_factory=list)
     theatre: bool = False
     pending_drop_capital: AltoBlock | None = None
+    pending_pb: ET._Element | None = None
 
     def add_block(self, block: AltoBlock) -> None:
         """Ajoute un bloc ALTO dans le corps TEI.
@@ -133,8 +137,10 @@ class ConversionContext:
             numbering = numbering_element(block)
             is_page_number = ET.QName(numbering).localname == "milestone"
             if is_page_number and self.last_text_element is not None:
+                self.place_pb(inside=self.last_text_element)
                 self.last_text_element.append(numbering)
             else:
+                self.flush_pb()
                 self.current_div.append(numbering)
             self._reset_inline_containers()
             return
@@ -158,7 +164,10 @@ class ConversionContext:
         lines = lines_for_output(block)
 
         # Si le bloc ne continue pas le precedent, on cree une nouvelle cible TEI.
-        if starts_with_drop or not self.should_continue_previous_text(block):
+        continuing = not (starts_with_drop or not self.should_continue_previous_text(block))
+        if continuing and target is not None:
+            self.place_pb(inside=target)
+        if not continuing:
             parent = self.parent_for(block, spec)
             if is_labelled_head_tail(block):
                 target = self.target_for_labelled_head(parent, block, spec)
@@ -166,9 +175,15 @@ class ConversionContext:
             else:
                 target = self.target_for(parent, block, spec)
 
+        if not continuing:
+            self.place_pb(before=target)
         self.add_column_milestone(block, target)
         n_before = len(target)
-        add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
+        # 1. un groupe de vers recoit un <l> par ligne
+        if ET.QName(target).localname == "lg":
+            add_verse_lines(target, lines)
+        else:
+            add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
         if ET.QName(target).localname in {"p", "ab", "quote"}:
@@ -242,6 +257,8 @@ class ConversionContext:
             return
         hi = drop_capital_element(self.pending_drop_capital)
         self.pending_drop_capital = None
+        if len(target) > first_child and ET.QName(target[first_child]).localname == "l":
+            target, first_child = target[first_child], 0
         if len(target) > first_child and ET.QName(target[first_child]).localname == "lb":
             lb = target[first_child]
             hi.tail, lb.tail = lb.tail, None
@@ -250,6 +267,38 @@ class ConversionContext:
             hi.tail, target.text = target.text, None
             target.insert(0, hi)
 
+    def place_pb(self, inside: ET._Element | None = None, before: ET._Element | None = None) -> None:
+        """Place le <pb/> en attente au debut du contenu de la page.
+
+        :param inside: element dont le texte continue sur la nouvelle page (pb ajoute a la fin).
+        :type inside: ET._Element | None
+        :param before: premier element cree sur la nouvelle page (pb insere avant son ancetre de niveau bloc).
+        :type before: ET._Element | None
+
+        :return: None; modifie l'arbre TEI.
+        :rtype: None
+        """
+        if self.pending_pb is None:
+            return
+        pb, self.pending_pb = self.pending_pb, None
+        if inside is not None:
+            inside.append(pb)
+            return
+        node = before
+        while node.getparent() is not None and ET.QName(node.getparent()).localname not in {"div", "body"}:
+            node = node.getparent()
+        node.addprevious(pb)
+
+    def flush_pb(self) -> None:
+        """Ajoute le <pb/> en attente a la division courante.
+
+        :return: None; modifie la division courante.
+        :rtype: None
+        """
+        if self.pending_pb is not None:
+            self.current_div.append(self.pending_pb)
+            self.pending_pb = None
+
     def flush_drop_capital(self) -> None:
         """Ajoute telle quelle une lettrine restee sans bloc de texte.
 
@@ -257,6 +306,7 @@ class ConversionContext:
         :rtype: None
         """
         if self.pending_drop_capital is not None:
+            self.flush_pb()
             self.current_div.append(drop_capital_element(self.pending_drop_capital))
             self.pending_drop_capital = None
 
@@ -337,7 +387,7 @@ class ConversionContext:
         self.open_list = None
 
         # Un nouveau titre principal ouvre une nouvelle division si la precedente contient deja du texte.
-        if block.label == "MainZone-Head" and div_has_section_content(self.current_div):
+        if block.label == "MainZone-Head" and div_has_content(self.current_div):
             self.current_div = ET.SubElement(self.div_parent, qname("div"))
         elif block.label in {"Article", "Article-MultipleCol"}:
             if self.current_div.get("type") == "article" and self.current_div.getparent() is not None:
@@ -551,6 +601,18 @@ def div_has_section_content(div: ET._Element) -> bool:
         if ET.QName(child).localname in section_tags:
             return True
     return False
+
+
+def div_has_content(div: ET._Element) -> bool:
+    """Verifie si une division contient autre chose que des elements de mise en page.
+
+    :param div: element TEI <div> a inspecter.
+    :type div: ET._Element
+
+    :return: True si la division contient un element autre que pb, fw, milestone.
+    :rtype: bool
+    """
+    return any(ET.QName(child).localname not in {"pb", "fw", "milestone"} for child in div)
 
 
 def lines_for_output(block: AltoBlock) -> tuple[str, ...]:

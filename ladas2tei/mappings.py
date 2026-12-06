@@ -17,7 +17,7 @@ LADAS_TO_TEI: dict[str, TeiElementSpec] = {
     "SealZone": TeiElementSpec(("stamp",), (("type", "seal"),)),
     "StampZone": TeiElementSpec(("stamp",)),
     "TableZone": TeiElementSpec(("figure",), (("type", "table"),)),
-    "TitlePageZone": TeiElementSpec(("div",), (("type", "titlePage"),)),
+    "TitlePageZone": TeiElementSpec(("div", "ab"), (("type", "titlePage"),)),
     # Zones du texte principal
     "DropCapitalZone": TeiElementSpec(("hi",), (("rend", "drop-capital"),)),
     "MainZone-DropCapital": TeiElementSpec(("hi",), (("rend", "drop-capital"),)),

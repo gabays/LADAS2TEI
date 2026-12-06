@@ -1,0 +1,66 @@
+from lxml import etree as ET
+
+from ladas2tei.tei import build_tei
+
+TEI = "{http://www.tei-c.org/ns/1.0}"
+TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
+<OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
+<OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+
+
+def page(blocks: str) -> str:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<alto xmlns="http://www.loc.gov/standards/alto/ns-v4#"><Description><MeasurementUnit>pixel</MeasurementUnit>
+<sourceImageInformation><fileName>p.png</fileName></sourceImageInformation></Description>{TAGS}
+<Layout><Page WIDTH="1000" HEIGHT="1500"><PrintSpace>{blocks}</PrintSpace></Page></Layout></alto>"""
+
+
+def block(tag: str, vpos: int, *lines: str) -> str:
+    content = "".join(f'<TextLine TAGREFS="LT1"><String CONTENT="{l}"/></TextLine>' for l in lines)
+    return f'<TextBlock TAGREFS="{tag}" HPOS="60" VPOS="{vpos}" WIDTH="900" HEIGHT="200">{content}</TextBlock>'
+
+
+def convert(tmp_path, *pages):
+    files = []
+    for i, content in enumerate(pages, 1):
+        f = tmp_path / f"p_{i:03d}.xml"
+        f.write_text(page(content), encoding="utf-8")
+        files.append(f)
+    return build_tei(files).getroot().find(f".//{TEI}body")
+
+
+def test_verse_lines_become_l(tmp_path):
+    body = convert(tmp_path, block("BT3", 300, "LE ciel qui veut", "Que DE VALOYS"))
+    lg = body.find(f".//{TEI}lg")
+    assert [ET.QName(c).localname for c in lg] == ["l", "l"]
+    assert "".join(lg[1].itertext()) == "Que DE VALOYS"
+
+
+def test_page_break_inside_continued_paragraph(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬"), block("BT2", 300, "mence ici."))
+    p = body.find(f".//{TEI}p")
+    pbs = list(body.iter(f"{TEI}pb"))
+    assert len(pbs) == 2
+    # le second saut de page est dans le paragraphe, entre les deux lignes
+    assert pbs[1].getparent() is p
+    assert pbs[1].getprevious().tail == "Le texte com¬"
+
+
+def test_page_break_follows_current_division(tmp_path):
+    body = convert(tmp_path,
+                   block("BT1", 300, "Premier texte."),
+                   block("BT4", 300, "TITRE") + block("BT1", 600, "Second texte."))
+    divs = body.findall(f"{TEI}div")
+    assert len(divs) == 2
+    # le saut de page de la page 2 ouvre la nouvelle division, avant son titre
+    assert ET.QName(divs[1][0]).localname == "pb" and ET.QName(divs[1][1]).localname == "head"
+
+
+def test_head_after_title_page_opens_division(tmp_path):
+    body = convert(tmp_path, block("BT5", 300, "LE FAUX VISAGE"), block("BT4", 300, "Anagramme"))
+    divs = body.findall(f"{TEI}div")
+    assert len(divs) == 2
+    title_page = divs[0].find(f"{TEI}div[@type='titlePage']")
+    # le texte de la page de titre est dans un <ab>, pas directement dans le <div>
+    assert (title_page.text or "").strip() == "" and title_page.find(f"{TEI}ab") is not None
+    assert divs[1].find(f"{TEI}head") is not None
