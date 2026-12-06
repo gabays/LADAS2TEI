@@ -38,7 +38,58 @@ def order_page(page: AltoPage) -> AltoPage:
         ordered_content = order_by_coordinates(content_blocks)
 
     ordered = sorted(top_blocks, key=top_block_key) + merge_split_head_blocks(ordered_content)
-    return AltoPage(source=page.source, blocks=tuple(ordered))
+    return AltoPage(source=page.source, blocks=tuple(attach_drop_capitals(ordered)))
+
+
+DROP_CAPITAL_LABELS = {"DropCapitalZone", "MainZone-DropCapital"}
+
+
+def drop_capital_target(drop: AltoBlock, blocks: Sequence[AltoBlock]) -> AltoBlock | None:
+    """Trouve le bloc de texte que la lettrine introduit.
+
+    Le bloc retenu chevauche verticalement la lettrine et s'etend a sa droite ;
+    on prend celui dont le haut est le plus proche du haut de la lettrine.
+
+    :param drop: bloc lettrine.
+    :type drop: AltoBlock
+    :param blocks: blocs de la page.
+    :type blocks: Sequence[AltoBlock]
+
+    :return: Bloc de texte cible, ou None.
+    :rtype: AltoBlock | None
+    """
+    if None in (drop.hpos, drop.vpos, drop.width, drop.height):
+        return None
+    d_top, d_bottom, d_right = drop.vpos, drop.vpos + drop.height, drop.hpos + drop.width
+    candidates = []
+    for block in blocks:
+        if block is drop or block.label in DROP_CAPITAL_LABELS or None in (block.hpos, block.vpos, block.width, block.height):
+            continue
+        if not block.label.startswith(("MainZone", "MarginTextZone")):
+            continue
+        overlaps = block.vpos < d_bottom and block.vpos + block.height > d_top
+        if overlaps and block.hpos + block.width > d_right:
+            candidates.append(block)
+    return min(candidates, key=lambda b: abs(b.vpos - d_top), default=None)
+
+
+def attach_drop_capitals(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:
+    """Place chaque lettrine juste avant le bloc de texte qu'elle introduit.
+
+    :param blocks: blocs ordonnes de la page.
+    :type blocks: Sequence[AltoBlock]
+
+    :return: Blocs reordonnes.
+    :rtype: list[AltoBlock]
+    """
+    ordered = list(blocks)
+    for drop in [b for b in blocks if b.label in DROP_CAPITAL_LABELS]:
+        target = drop_capital_target(drop, ordered)
+        if target is None:
+            continue
+        ordered.remove(drop)
+        ordered.insert(ordered.index(target), drop)
+    return ordered
 
 
 def order_theatre_page(page: AltoPage) -> AltoPage:

@@ -12,7 +12,7 @@ from ladas2tei.alto import parse_alto, sort_alto_files
 from ladas2tei.constantes import NSMAP, TEI_NS, XML_NS, qname
 from ladas2tei.mappings import CUMULATIVE_PARENT_LABELS, EMPTY_TEXT_CONTAINER_LABELS, LADAS_TO_TEI
 from ladas2tei.models import AltoBlock, AltoPage, TeiConversion, TeiElementSpec
-from ladas2tei.ordering import is_empty_ignored_block, order_page, order_theatre_page
+from ladas2tei.ordering import DROP_CAPITAL_LABELS, is_empty_ignored_block, order_page, order_theatre_page
 
 
 def build_tei(
@@ -60,6 +60,7 @@ def build_tei(
         current_div.append(page_break(page))
         for block in page.blocks:
             context.add_block(block)
+        context.flush_drop_capital()
 
     return ET.ElementTree(root)
 
@@ -112,6 +113,7 @@ class ConversionContext:
     column_breaks: set[int] = field(default_factory=set)
     graphic_part_targets: list[ET._Element] = field(default_factory=list)
     theatre: bool = False
+    pending_drop_capital: AltoBlock | None = None
 
     def add_block(self, block: AltoBlock) -> None:
         """Ajoute un bloc ALTO dans le corps TEI.
@@ -140,12 +142,23 @@ class ConversionContext:
         if is_empty_ignored_block(block):
             return
 
-        spec = LADAS_TO_TEI.get(block.label, TeiElementSpec(("ab",)))
+        # La lettrine est gardee en attente pour etre inseree dans le bloc de texte suivant.
+        if block.label in DROP_CAPITAL_LABELS:
+            self.flush_drop_capital()
+            self.pending_drop_capital = block
+            return
+
+        # Une lettrine ouvre toujours un nouveau paragraphe, meme si la zone est etiquetee "Continued".
+        starts_with_drop = self.pending_drop_capital is not None
+        label = block.label
+        if starts_with_drop and label.endswith("-Continued"):
+            label = label.replace("-Continued", "-P")
+        spec = LADAS_TO_TEI.get(label, TeiElementSpec(("ab",)))
         target = self.last_text_element
         lines = lines_for_output(block)
 
         # Si le bloc ne continue pas le precedent, on cree une nouvelle cible TEI.
-        if not self.should_continue_previous_text(block):
+        if starts_with_drop or not self.should_continue_previous_text(block):
             parent = self.parent_for(block, spec)
             if is_labelled_head_tail(block):
                 target = self.target_for_labelled_head(parent, block, spec)
@@ -154,7 +167,9 @@ class ConversionContext:
                 target = self.target_for(parent, block, spec)
 
         self.add_column_milestone(block, target)
+        n_before = len(target)
         add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
+        self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
         if ET.QName(target).localname in {"p", "ab", "quote"}:
             self.last_text_element = target
@@ -211,6 +226,39 @@ class ConversionContext:
             return True
 
         return False
+
+    def insert_drop_capital(self, target: ET._Element, first_child: int) -> None:
+        """Insere la lettrine en attente au debut de la premiere ligne ajoutee a target.
+
+        :param target: element TEI qui vient de recevoir les lignes du bloc.
+        :type target: ET._Element
+        :param first_child: index du premier enfant ajoute (le <lb/> de la premiere ligne).
+        :type first_child: int
+
+        :return: None; modifie target.
+        :rtype: None
+        """
+        if self.pending_drop_capital is None:
+            return
+        hi = drop_capital_element(self.pending_drop_capital)
+        self.pending_drop_capital = None
+        if len(target) > first_child and ET.QName(target[first_child]).localname == "lb":
+            lb = target[first_child]
+            hi.tail, lb.tail = lb.tail, None
+            lb.addnext(hi)
+        else:
+            hi.tail, target.text = target.text, None
+            target.insert(0, hi)
+
+    def flush_drop_capital(self) -> None:
+        """Ajoute telle quelle une lettrine restee sans bloc de texte.
+
+        :return: None; modifie la division courante.
+        :rtype: None
+        """
+        if self.pending_drop_capital is not None:
+            self.current_div.append(drop_capital_element(self.pending_drop_capital))
+            self.pending_drop_capital = None
 
     def speech_parent(self) -> ET._Element:
         """Retourne le parent ou ajouter une replique de theatre.
@@ -677,6 +725,20 @@ def numbering_element(block: AltoBlock) -> ET._Element:
     fw = ET.Element(qname("fw"), type="numbering")
     add_lines(fw, block.lines, use_lb=False)
     return fw
+
+
+def drop_capital_element(block: AltoBlock) -> ET._Element:
+    """Cree l'element TEI d'une lettrine.
+
+    :param block: bloc lettrine.
+    :type block: AltoBlock
+
+    :return: Element <hi rend="drop-capital">.
+    :rtype: ET._Element
+    """
+    hi = ET.Element(qname("hi"), rend="drop-capital")
+    hi.text = "".join(line.strip() for line in block.lines)
+    return hi
 
 
 def page_break(page: AltoPage) -> ET._Element:
