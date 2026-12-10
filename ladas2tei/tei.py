@@ -202,7 +202,7 @@ class ConversionContext:
             add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
-        if ET.QName(target).localname not in {"fw", "figure", "milestone"}:  # la mise en page ne coupe pas le texte
+        if ET.QName(target).localname not in {"fw", "figure", "milestone", "stamp"}:  # mise en page, tampons : ne coupent pas le texte
             self.last_target = target
         if ET.QName(target).localname in {"p", "ab", "quote"}:
             self.last_text_element = target
