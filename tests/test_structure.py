@@ -6,7 +6,7 @@ TEI = "{http://www.tei-c.org/ns/1.0}"
 TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
 <OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
 <OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="BT6" LABEL="NumberingZone"/>
-<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
 
 
 def page(blocks: str) -> str:
@@ -113,3 +113,40 @@ def test_artefact_stays_on_its_page(tmp_path):
     fw = body.find(f".//{TEI}fw")
     assert fw.get("type") == "digitisation-artefact"
     assert fw.getparent().tag != f"{TEI}p"  # pas dans le paragraphe de la page 1
+
+
+def test_other_numbering_before_continued_text(tmp_path):
+    # la page 2 porte une mention qui n'est pas un numéro de page, puis la suite du paragraphe
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬"), block("BT6", 100, "7C.") + block("BT2", 300, "mence ici."))
+    p = body.find(f".//{TEI}p")
+    pbs = list(body.iter(f"{TEI}pb"))
+    assert pbs[1].getparent() is p  # le saut de page est dans le paragraphe, avant sa suite
+    assert "".join(p.itertext()).endswith("mence ici.")
+
+
+def test_quire_mark_does_not_break_paragraph(tmp_path):
+    # une signature de cahier en bas de page ne coupe pas le paragraphe qui continue sur la page suivante
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬") + block("BT8", 1400, "A ij"),
+                   block("BT6", 100, "2") + block("BT2", 300, "mence ici."))
+    p = body.find(f".//{TEI}p")
+    pbs = list(body.iter(f"{TEI}pb"))
+    assert pbs[1].getparent() is p
+    assert "".join(p.itertext()).endswith("mence ici.")
+
+
+def test_page_without_text_keeps_order(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Prose."), "", block("BT6", 100, "3") + block("BT1", 300, "Suite."))
+    pbs = [e for e in body.iter(f"{TEI}pb")]
+    assert len(pbs) == 3
+    order = [ET.QName(e).localname for e in body.iter(f"{TEI}pb", f"{TEI}p")]
+    # p(page 1) … pb 2 … pb 3 dans l'ordre du document
+    positions = {id(e): i for i, e in enumerate(body.iter())}
+    assert positions[id(pbs[1])] < positions[id(pbs[2])]
+
+
+def test_running_title_before_continued_text(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬"), block("BT9", 100, "HISTOIRE") + block("BT2", 300, "mence ici."))
+    p = body.find(f".//{TEI}p")
+    pbs = list(body.iter(f"{TEI}pb"))
+    assert pbs[1].getparent() is p
+    assert "".join(p.itertext()).endswith("mence ici.")

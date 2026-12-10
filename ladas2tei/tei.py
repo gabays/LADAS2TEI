@@ -139,7 +139,9 @@ class ConversionContext:
             is_page_number = ET.QName(numbering).localname == "milestone"
             # Seulement si ce paragraphe est bien le dernier element ecrit : sinon (vers, signature...
             # venus apres lui) le <pb/> remonterait une ou plusieurs pages plus haut.
-            if is_page_number and self.last_text_element is not None and self.last_text_element is self.last_target:
+            # (numero de page ou autre mention, « 7C. » par ex. : le texte qui suit peut continuer ce paragraphe,
+            # et un <pb/> pose dans la division le laisserait derriere la suite du texte)
+            if self.last_text_element is not None and self.last_text_element is self.last_target:
                 self.place_pb(inside=self.last_text_element)
                 self.last_text_element.append(numbering)
             else:
@@ -149,6 +151,17 @@ class ConversionContext:
             return
 
         if is_empty_ignored_block(block):
+            return
+
+        # Titre courant en tete de page alors que le paragraphe precedent continue : le saut de page et le
+        # titre vont dans ce paragraphe (comme un numero de page), sinon la suite du texte les precederait.
+        if (block.label == "RunningTitleZone" and self.pending_pb is not None
+                and self.last_text_element is not None and self.last_text_element is self.last_target):
+            spec = LADAS_TO_TEI[block.label]
+            self.place_pb(inside=self.last_text_element)
+            running_title = ET.SubElement(self.last_text_element, qname(spec.path[0]), dict(spec.attrs))
+            add_lines(running_title, lines_for_output(block))
+            self._reset_inline_containers()
             return
 
         # La lettrine est gardee en attente pour etre inseree dans le bloc de texte suivant.
@@ -189,7 +202,8 @@ class ConversionContext:
             add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
-        self.last_target = target
+        if ET.QName(target).localname not in {"fw", "figure", "milestone"}:  # la mise en page ne coupe pas le texte
+            self.last_target = target
         if ET.QName(target).localname in {"p", "ab", "quote"}:
             self.last_text_element = target
             self.last_text_block = block
@@ -301,6 +315,7 @@ class ConversionContext:
         """
         if self.pending_pb is not None:
             self.current_div.append(self.pending_pb)
+            self.last_target = self.pending_pb  # le texte qui suit vient apres ce saut de page
             self.pending_pb = None
 
     def flush_drop_capital(self) -> None:
@@ -518,6 +533,10 @@ class ConversionContext:
         :rtype: bool
         """
         if self.last_text_element is None:
+            return False
+        # un autre bloc (vers, titre, page sans texte...) est venu apres ce paragraphe : le continuer
+        # mettrait la suite du texte avant ce bloc
+        if self.last_target is not None and self.last_text_element is not self.last_target:
             return False
         if block.label == "MainZone-Continued":
             return True
