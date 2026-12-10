@@ -170,3 +170,19 @@ def test_manuscript_addendum_outside_title_page(tmp_path):
     tp = body.find(f".//{TEI}div[@type='titlePage']")
     assert tp is not None and tp.find(f".//{TEI}note") is None
     assert body.find(f".//{TEI}note[@type='handwritten']") is not None
+
+
+def test_signatures_a_droite_ne_sont_pas_une_colonne():
+    # Paragraphes pleine largeur et signatures en retrait a droite : une seule colonne, ordre de haut en bas
+    from ladas2tei.models import AltoBlock
+    from ladas2tei.ordering import detect_reading_columns, order_by_coordinates
+
+    def bloc(i, label, h, v, w):
+        return AltoBlock(label=label, lines=(i,), block_id=i, hpos=h, vpos=v, width=w, height=100)
+
+    blocs = [bloc("fait", "MainZone-P", 49, 232, 1507), bloc("charles", "MainZone-Signed", 830, 470, 711),
+             bloc("dessoubs", "MainZone-P", 166, 605, 591), bloc("bourdin", "MainZone-Signed", 949, 611, 590),
+             bloc("lue", "MainZone-P", 28, 819, 1513), bloc("signe", "MainZone-Signed", 598, 1551, 936),
+             bloc("auquel", "MainZone-P", 10, 2006, 1506)]
+    assert detect_reading_columns(blocs) == []
+    assert [b.block_id for b in order_by_coordinates(blocs)] == ["fait", "charles", "dessoubs", "bourdin", "lue", "signe", "auquel"]

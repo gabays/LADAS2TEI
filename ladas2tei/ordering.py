@@ -243,7 +243,17 @@ def detect_reading_columns(blocks: Sequence[AltoBlock]) -> list[int]:
     significant_groups = [group for group in groups if len(group) >= MIN_BLOCKS_PER_COLUMN]
     if len(significant_groups) < 2:
         return []
-    return [sum(group) // len(group) for group in significant_groups]
+    columns = [sum(group) // len(group) for group in significant_groups]
+    # Un bloc de texte qui commence a gauche et s'etend au-dela du debut de la colonne suivante occupe
+    # toute la largeur : ce ne sont pas des colonnes (ex. signatures a droite sous des paragraphes pleins).
+    for left, right in zip(significant_groups, significant_groups[1:]):
+        start = min(right)
+        for block in blocks:
+            if block.hpos is None or not block.text or not block.width:
+                continue
+            if left[0] <= block.hpos <= left[-1] and block.hpos + block.width > start + COLUMN_GAP // 2:
+                return []
+    return columns
 
 
 def has_catalogue_layout(blocks: Sequence[AltoBlock]) -> bool:
