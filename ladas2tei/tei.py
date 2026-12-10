@@ -457,6 +457,9 @@ class ConversionContext:
         if block.label == "DigitizationArtefactZone" and self.last_text_element is not None \
                 and self.last_text_element is self.last_target:  # sinon il irait dans un paragraphe d'une page antérieure
             return ET.SubElement(self.last_text_element, qname("fw"), dict(spec.attrs))
+        if block.label in {"StampZone", "SealZone"} and self.last_text_element is not None \
+                and self.last_text_element is self.last_target:  # tampon au bas d'une page : à sa place dans le texte
+            return ET.SubElement(self.last_text_element, qname("stamp"), dict(spec.attrs))
         target_parent = parent
         if spec.wrapper_path and spec.wrapper_path != ("note",):
             for tag in spec.wrapper_path:

@@ -6,7 +6,7 @@ TEI = "{http://www.tei-c.org/ns/1.0}"
 TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
 <OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
 <OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="BT6" LABEL="NumberingZone"/>
-<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="BT10" LABEL="StampZone"/><OtherTag ID="BT11" LABEL="MarginTextZone-ManuscriptAddendum"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
 
 
 def page(blocks: str) -> str:
@@ -150,3 +150,23 @@ def test_running_title_before_continued_text(tmp_path):
     pbs = list(body.iter(f"{TEI}pb"))
     assert pbs[1].getparent() is p
     assert "".join(p.itertext()).endswith("mence ici.")
+
+
+def test_stamp_does_not_break_continued_paragraph(tmp_path):
+    # Brief discours, p. 2 : un tampon au bas de la page ne coupe pas le paragraphe qui continue
+    body = convert(tmp_path,
+                   block("BT1", 300, "pour autre") + block("BT10", 1300, "6"),
+                   block("BT2", 100, "païs que pour Irlande."))
+    ps = list(body.iter(f"{TEI}p"))
+    assert len(ps) == 1
+    p = ps[0]
+    assert [ET.QName(c).localname for c in p if ET.QName(c).localname != "lb"] == ["stamp", "pb"]
+    assert body.find(f".//{TEI}ab") is None
+
+
+def test_manuscript_addendum_outside_title_page(tmp_path):
+    # Brief discours, p. 1 : une note manuscrite n'est pas dans la page de titre
+    body = convert(tmp_path, block("BT11", 50, "Kn. 399.") + block("BT5", 300, "BRIEF DISCOVRS", "A LONDRES."))
+    tp = body.find(f".//{TEI}div[@type='titlePage']")
+    assert tp is not None and tp.find(f".//{TEI}note") is None
+    assert body.find(f".//{TEI}note[@type='handwritten']") is not None
