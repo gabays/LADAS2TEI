@@ -118,6 +118,7 @@ class ConversionContext:
     theatre: bool = False
     pending_drop_capital: AltoBlock | None = None
     pending_pb: ET._Element | None = None
+    last_target: ET._Element | None = None
 
     def add_block(self, block: AltoBlock) -> None:
         """Ajoute un bloc ALTO dans le corps TEI.
@@ -136,7 +137,9 @@ class ConversionContext:
         if block.label == "NumberingZone":
             numbering = numbering_element(block)
             is_page_number = ET.QName(numbering).localname == "milestone"
-            if is_page_number and self.last_text_element is not None:
+            # Seulement si ce paragraphe est bien le dernier element ecrit : sinon (vers, signature...
+            # venus apres lui) le <pb/> remonterait une ou plusieurs pages plus haut.
+            if is_page_number and self.last_text_element is not None and self.last_text_element is self.last_target:
                 self.place_pb(inside=self.last_text_element)
                 self.last_text_element.append(numbering)
             else:
@@ -186,6 +189,7 @@ class ConversionContext:
             add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
+        self.last_target = target
         if ET.QName(target).localname in {"p", "ab", "quote"}:
             self.last_text_element = target
             self.last_text_block = block
@@ -435,7 +439,8 @@ class ConversionContext:
                 return ET.SubElement(graphic_part, qname("head"), dict(spec.attrs))
         if block.label == "MainZone-Item":
             return ET.SubElement(parent, qname("item"))
-        if block.label == "DigitizationArtefactZone" and self.last_text_element is not None:
+        if block.label == "DigitizationArtefactZone" and self.last_text_element is not None \
+                and self.last_text_element is self.last_target:  # sinon il irait dans un paragraphe d'une page antérieure
             return ET.SubElement(self.last_text_element, qname("fw"), dict(spec.attrs))
         target_parent = parent
         if spec.wrapper_path and spec.wrapper_path != ("note",):

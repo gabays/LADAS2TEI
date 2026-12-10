@@ -5,7 +5,8 @@ from ladas2tei.tei import build_tei
 TEI = "{http://www.tei-c.org/ns/1.0}"
 TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
 <OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
-<OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+<OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="BT6" LABEL="NumberingZone"/>
+<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
 
 
 def page(blocks: str) -> str:
@@ -89,3 +90,26 @@ def test_short_orphan_lines_are_noise(tmp_path):
     body = convert(tmp_path, block("BT1", 100, "texte") + orphan_lines(900, "¬", "2"))
     text = "".join(body.itertext())
     assert "¬" not in text and "2" not in text
+
+
+def test_page_number_after_verses_keeps_page_order(tmp_path):
+    # page 1 : paragraphe ; pages 2 et 3 : vers ; page 3 commence par son numéro
+    body = convert(tmp_path,
+                   block("BT1", 300, "Prose."),
+                   block("BT3", 300, "Premier vers,"),
+                   block("BT6", 100, "3") + block("BT3", 300, "Second vers."))
+    pbs = list(body.iter(f"{TEI}pb"))
+    assert len(pbs) == 3
+    # le saut de la page 3 ne remonte pas dans le paragraphe de la page 1
+    p = body.find(f".//{TEI}p")
+    assert not any(ET.QName(c).localname == "pb" for c in p)
+    order = [ET.QName(e).localname if ET.QName(e).localname != "l" else "".join(e.itertext())
+             for e in body.iter(f"{TEI}pb", f"{TEI}l")]
+    assert order == ["pb", "pb", "Premier vers,", "pb", "Second vers."]
+
+
+def test_artefact_stays_on_its_page(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Prose."), block("BT3", 300, "Vers.") + block("BT7", 900, "Tampon"))
+    fw = body.find(f".//{TEI}fw")
+    assert fw.get("type") == "digitisation-artefact"
+    assert fw.getparent().tag != f"{TEI}p"  # pas dans le paragraphe de la page 1
