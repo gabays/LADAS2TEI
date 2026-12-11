@@ -37,6 +37,23 @@ def test_verse_lines_become_l(tmp_path):
     assert "".join(lg[1].itertext()) == "Que DE VALOYS"
 
 
+def test_turned_over_verse_stays_in_its_l(tmp_path):
+    body = convert(tmp_path, block("BT3", 300, "En fin c est a ce coup qu il faut", "trousser bagage,",
+                                   "Qui m a fait perdre en vain la plus belle saison", "Et meurtriers de mon corps, et mes pieds dif¬",
+                                   "famans.", "et toute la ville de Blois qui s y trouve"))
+    lg = body.find(f".//{TEI}lg")
+    assert ["".join(v.itertext()) for v in lg][0].startswith("En fin") and len(lg[0]) == 2
+    assert len(lg[2]) == 2  # mot coupe : la fin du mot reste dans le vers
+    assert len(lg) == 4  # un vers entier sans capitale (OCR) reste un vers
+
+
+def test_short_verse_alternating_keeps_its_l(tmp_path):
+    # strophe a vers longs et courts alternes (bsb00075098) : chaque vers court est un vers
+    body = convert(tmp_path, block("BT3", 300, "SVR la riue du Clain, en vne part", "qu il baigne",
+                                   "Des flotz moins frequentez, verdoye", "vne campaigne"))
+    assert len(body.find(f".//{TEI}lg")) == 4
+
+
 def test_page_break_inside_continued_paragraph(tmp_path):
     body = convert(tmp_path, block("BT1", 300, "Le texte com¬"), block("BT2", 300, "mence ici."))
     p = body.find(f".//{TEI}p")
@@ -186,3 +203,53 @@ def test_signatures_a_droite_ne_sont_pas_une_colonne():
              bloc("auquel", "MainZone-P", 10, 2006, 1506)]
     assert detect_reading_columns(blocs) == []
     assert [b.block_id for b in order_by_coordinates(blocs)] == ["fait", "charles", "dessoubs", "bourdin", "lue", "signe", "auquel"]
+
+
+def test_note_manuscrite_en_tete_ne_coupe_pas_le_paragraphe(tmp_path):
+    # Lettres patentes de 1591, p. 5 : le folio manuscrit « 338 » au-dessus de la suite du paragraphe
+    body = convert(tmp_path, block("BT1", 300, "ville de Char¬") + block("BT8", 1400, "A ij"),
+                   block("BT11", 50, "338") + block("BT2", 300, "tres, en icelle"))
+    p = body.find(f".//{TEI}p")
+    assert body.find(f".//{TEI}ab") is None
+    assert [ET.QName(c).localname for c in p if ET.QName(c).localname != "lb"] == ["fw", "pb", "note"]  # la signature reste sur la page 1
+    assert p[-1].tail == "tres, en icelle"
+
+
+def test_note_manuscrite_en_tete_avant_un_nouveau_paragraphe(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Fin."), block("BT11", 50, "339") + block("BT4", 300, "TITRE"))
+    note = body.find(f".//{TEI}note")
+    assert ET.QName(note.getparent()).localname == "div"
+    assert ET.QName(note.getprevious()).localname == "pb"
+
+
+def test_note_manuscrite_en_bas_de_page_reste_sur_sa_page(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬") + block("BT11", 1400, "cote"),
+                   block("BT2", 300, "mence ici."))
+    p = body.find(f".//{TEI}p")
+    assert [ET.QName(c).localname for c in p if ET.QName(c).localname != "lb"] == ["note", "pb"]
+    assert p[-1].tail == "mence ici."
+
+
+def test_note_et_tampon_au_verso_de_la_page_de_titre(tmp_path):
+    # Arrest de la Cour (1589), p. 2 : cote manuscrite et tampon au verso ; le titre reste sur la page 1
+    body = convert(tmp_path, block("BT5", 300, "ARREST DE"),
+                   block("BT11", 200, "Case") + block("BT10", 600, "LIBRARY"))
+    tp = body.find(f".//{TEI}div[@type='titlePage']")
+    assert tp.find(f".//{TEI}stamp") is None and tp.find(f".//{TEI}note") is None
+    assert len(list(tp.iter(f"{TEI}pb"))) <= 1
+    ordre = [ET.QName(e).localname for e in body.iter(f"{TEI}pb", f"{TEI}ab", f"{TEI}note", f"{TEI}stamp")]
+    assert ordre == ["pb", "ab", "pb", "note", "stamp"]
+
+
+def test_tampon_en_tete_de_page_suit_le_saut_de_page(tmp_path):
+    body = convert(tmp_path, block("BT1", 300, "Le texte com¬"), block("BT10", 50, "LIB") + block("BT2", 300, "mence."))
+    p = body.find(f".//{TEI}p")
+    assert [ET.QName(c).localname for c in p if ET.QName(c).localname != "lb"] == ["pb", "stamp"]
+
+
+def test_signature_reste_sur_sa_page(tmp_path):
+    # Arrêt de Poitiers, p. 3 : « A ij », au bas d'un paragraphe qui continue, arrivait page 6, après la fin du paragraphe
+    body = convert(tmp_path, block("BT1", 300, "les Commu¬") + block("BT8", 1400, "A ij"), block("BT2", 100, "naultez et autres."))
+    ordre = [ET.QName(e).localname for e in body.iter(f"{TEI}pb", f"{TEI}fw")]
+    assert ordre == ["pb", "fw", "pb"]
+    assert len(list(body.iter(f"{TEI}p"))) == 1

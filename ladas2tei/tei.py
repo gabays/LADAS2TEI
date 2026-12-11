@@ -118,6 +118,7 @@ class ConversionContext:
     theatre: bool = False
     pending_drop_capital: AltoBlock | None = None
     pending_pb: ET._Element | None = None
+    pending_notes: list[ET._Element] = field(default_factory=list)
     last_target: ET._Element | None = None
 
     def add_block(self, block: AltoBlock) -> None:
@@ -164,6 +165,16 @@ class ConversionContext:
             self._reset_inline_containers()
             return
 
+        # Note manuscrite (foliotation d'un possesseur...) en tete de page alors que le paragraphe precedent
+        # continue peut-etre : gardee en attente, elle suivra le saut de page la ou il sera place.
+        if (block.label == "MarginTextZone-ManuscriptAddendum" and self.pending_pb is not None
+                and self.open_paragraph()):
+            spec = LADAS_TO_TEI[block.label]
+            note = ET.Element(qname(spec.path[0]), dict(spec.attrs))
+            add_lines(note, lines_for_output(block))
+            self.pending_notes.append(note)
+            return
+
         # La lettrine est gardee en attente pour etre inseree dans le bloc de texte suivant.
         if block.label in DROP_CAPITAL_LABELS:
             self.flush_drop_capital()
@@ -202,7 +213,8 @@ class ConversionContext:
             add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
-        if ET.QName(target).localname not in {"fw", "figure", "milestone", "stamp"}:  # mise en page, tampons : ne coupent pas le texte
+        if ET.QName(target).localname not in {"fw", "figure", "milestone", "stamp"} \
+                and block.label != "MarginTextZone-ManuscriptAddendum":  # mise en page, tampons, notes manuscrites : ne coupent pas le texte
             self.last_target = target
         if ET.QName(target).localname in {"p", "ab", "quote"}:
             self.last_text_element = target
@@ -285,6 +297,17 @@ class ConversionContext:
             hi.tail, target.text = target.text, None
             target.insert(0, hi)
 
+    def open_paragraph(self) -> bool:
+        """Dit si le dernier element ecrit est un paragraphe qui peut encore continuer (hors page de titre).
+
+        :return: True si un tampon ou une note manuscrite peut y etre pose.
+        :rtype: bool
+        """
+        element = self.last_text_element
+        if element is None or element is not self.last_target:
+            return False
+        return not any(a.get("type") == "titlePage" for a in element.iterancestors(qname("div")))
+
     def place_pb(self, inside: ET._Element | None = None, before: ET._Element | None = None) -> None:
         """Place le <pb/> en attente au debut du contenu de la page.
 
@@ -298,14 +321,17 @@ class ConversionContext:
         """
         if self.pending_pb is None:
             return
-        pb, self.pending_pb = self.pending_pb, None
+        page_start = [self.pending_pb, *self.pending_notes]
+        self.pending_pb, self.pending_notes = None, []
         if inside is not None:
-            inside.append(pb)
+            inside.extend(page_start)
             return
         node = before
-        while node.getparent() is not None and ET.QName(node.getparent()).localname not in {"div", "body"}:
+        # (un tampon ou une note dans un paragraphe ouvert : le saut de page le precede, dans ce paragraphe)
+        while node.getparent() is not None and node.getparent() is not self.last_text_element and ET.QName(node.getparent()).localname not in {"div", "body"}:
             node = node.getparent()
-        node.addprevious(pb)
+        for element in page_start:
+            node.addprevious(element)
 
     def flush_pb(self) -> None:
         """Ajoute le <pb/> en attente a la division courante.
@@ -315,6 +341,8 @@ class ConversionContext:
         """
         if self.pending_pb is not None:
             self.current_div.append(self.pending_pb)
+            self.current_div.extend(self.pending_notes)
+            self.pending_notes = []
             self.last_target = self.pending_pb  # le texte qui suit vient apres ce saut de page
             self.pending_pb = None
 
@@ -454,12 +482,14 @@ class ConversionContext:
                 return ET.SubElement(graphic_part, qname("head"), dict(spec.attrs))
         if block.label == "MainZone-Item":
             return ET.SubElement(parent, qname("item"))
-        if block.label == "DigitizationArtefactZone" and self.last_text_element is not None \
-                and self.last_text_element is self.last_target:  # sinon il irait dans un paragraphe d'une page antérieure
+        if block.label == "DigitizationArtefactZone" and self.open_paragraph():  # sinon il irait dans un paragraphe d'une page antérieure
             return ET.SubElement(self.last_text_element, qname("fw"), dict(spec.attrs))
-        if block.label in {"StampZone", "SealZone"} and self.last_text_element is not None \
-                and self.last_text_element is self.last_target:  # tampon au bas d'une page : à sa place dans le texte
+        if block.label == "QuireMarksZone" and self.open_paragraph():  # signature, réclame : au bas de sa page, pas après la fin du paragraphe
+            return ET.SubElement(self.last_text_element, qname("fw"), dict(spec.attrs))
+        if block.label in {"StampZone", "SealZone"} and self.open_paragraph():  # tampon au bas d'une page : à sa place dans le texte
             return ET.SubElement(self.last_text_element, qname("stamp"), dict(spec.attrs))
+        if block.label == "MarginTextZone-ManuscriptAddendum" and self.open_paragraph():  # note manuscrite : de meme, sur sa page
+            return ET.SubElement(self.last_text_element, qname("note"), dict(spec.attrs))
         target_parent = parent
         if spec.wrapper_path and spec.wrapper_path != ("note",):
             for tag in spec.wrapper_path:
@@ -760,6 +790,19 @@ def add_lines(element: ET._Element, lines: Iterable[str], use_lb: bool = True) -
             previous.tail = (previous.tail or "") + " " + line
 
 
+def verse_text_ends_hyphen(verse: ET._Element) -> bool:
+    """Dit si le vers en cours finit par une coupure de mot (¬ ou -).
+
+    :param verse: element <l> en cours.
+    :type verse: ET._Element
+
+    :return: True si sa derniere ligne finit par une coupure.
+    :rtype: bool
+    """
+    last = verse[-1].tail if len(verse) else verse.text
+    return (last or "").rstrip().endswith(("¬", "-"))
+
+
 def add_verse_lines(element: ET._Element, lines: Iterable[str]) -> None:
     """Ajoute des vers dans un groupe de vers.
 
@@ -768,11 +811,24 @@ def add_verse_lines(element: ET._Element, lines: Iterable[str]) -> None:
     :param lines: lignes OCR a convertir en vers.
     :type lines: Iterable[str]
 
-    :return: None; ajoute un <l> par ligne.
+    :return: None; ajoute un <l> par vers.
     :rtype: None
     """
-    for line in lines:
-        verse = ET.SubElement(element, qname("l"))
+    lines = list(lines)
+    textes = [line.strip() for line in lines]
+    # longueur d'un vers entier de la strophe : celle des lignes qui ne sont pas des bouts de vers
+    plein = max([len(t) for t in textes if not t[:1].islower()] or [len(t) for t in textes] or [0])
+    verse, longueur = None, 0
+    for line, texte in zip(lines, textes):
+        # fin de vers rejetee a la ligne (« trousser bagage, », « dif¬ / famans ») : courte, sans capitale,
+        # et le vers recompose ne depasse pas un vers entier de la strophe (ou le mot y est coupe). Un vers
+        # court qui alterne avec des vers longs (« qu'il baigne ») ferait un vers trop long : il garde son <l>.
+        rejet = verse is not None and texte[:1].islower() and len(texte) < 0.7 * longueur and (
+            longueur + len(texte) <= 1.15 * plein or verse_text_ends_hyphen(verse))
+        if not rejet:
+            verse, longueur = ET.SubElement(element, qname("l")), len(texte)
+        else:
+            longueur += len(texte)
         lb = ET.SubElement(verse, qname("lb"))
         lb.tail = line
 
