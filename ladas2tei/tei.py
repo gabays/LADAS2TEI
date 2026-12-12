@@ -332,6 +332,10 @@ class ConversionContext:
             node = node.getparent()
         for element in page_start:
             node.addprevious(element)
+        # saut de page pose hors du paragraphe ouvert (page sans texte : note manuscrite, tampon) : la page
+        # suivante ne doit plus remettre son saut de page dans ce paragraphe, avant celui-ci
+        if node.getparent() is not self.last_text_element:
+            self.last_target = page_start[0]
 
     def flush_pb(self) -> None:
         """Ajoute le <pb/> en attente a la division courante.
