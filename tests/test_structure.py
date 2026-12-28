@@ -6,7 +6,7 @@ TEI = "{http://www.tei-c.org/ns/1.0}"
 TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
 <OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
 <OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="BT6" LABEL="NumberingZone"/>
-<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="BT10" LABEL="StampZone"/><OtherTag ID="BT11" LABEL="MarginTextZone-ManuscriptAddendum"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="BT10" LABEL="StampZone"/><OtherTag ID="BT11" LABEL="MarginTextZone-ManuscriptAddendum"/><OtherTag ID="BT12" LABEL="MarginTextZone-P"/><OtherTag ID="BT13" LABEL="MainZone-Item"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
 
 
 def page(blocks: str) -> str:
@@ -253,3 +253,46 @@ def test_signature_reste_sur_sa_page(tmp_path):
     ordre = [ET.QName(e).localname for e in body.iter(f"{TEI}pb", f"{TEI}fw")]
     assert ordre == ["pb", "fw", "pb"]
     assert len(list(body.iter(f"{TEI}p"))) == 1
+
+
+def noms(e):
+    return [ET.QName(c).localname for c in e if ET.QName(c).localname != "lb"]
+
+
+def test_note_de_marge_au_milieu_d_un_paragraphe(tmp_path):
+    # Declaratio du roi de Navarre (bsb10157909) : une manchette entre deux pages d'un meme paragraphe avalait
+    # la suite du texte ; elle reste a sa place, sur sa page, et le paragraphe continue
+    body = convert(tmp_path,
+                   block("BT1", 300, "dignitatem, for¬") + block("BT12", 600, "Vide 10."),
+                   block("BT9", 50, "S. REGIS NAVARRAE.") + block("BT12", 100, "Augusti eod.") + block("BT2", 300, "tunasque"))
+    ps = [p for p in body.iter(f"{TEI}p") if p.getparent().tag != f"{TEI}note"]
+    assert len(ps) == 1 and noms(ps[0]) == ["note", "pb", "fw", "note"]
+    assert ["".join(n.itertext()) for n in ps[0].iter(f"{TEI}note")] == ["Vide 10.", "Augusti eod."]
+    assert "".join(ps[0].itertext()).startswith("dignitatem, for¬Vide") and "".join(ps[0].itertext()).endswith("tunasque")
+
+
+def test_note_de_marge_a_la_fin_d_un_paragraphe(tmp_path):
+    # le paragraphe suivant est un autre paragraphe : la note reste entre les deux, avant le saut de page
+    body = convert(tmp_path,
+                   block("BT1", 300, "Fin.") + block("BT12", 600, "Ibid."),
+                   block("BT9", 50, "HISTOIRE") + block("BT6", 60, "2") + block("BT1", 300, "Autre."))
+    div = next(p for p in body.iter(f"{TEI}p")).getparent()
+    assert noms(div) == ["pb", "p", "note", "pb", "milestone", "fw", "p"]
+
+
+def test_article_de_liste_sur_plusieurs_lignes(tmp_path):
+    # Arrest translaté (arresttranslated00fran), p. 6 : seule la premiere ligne entrait dans l'<item>, la suite
+    # tombait dans la <list>, hors de tout article (54 lignes perdues pour la normalisation)
+    body = convert(tmp_path, block("BT13", 300, "Pour charge d huile cinq deniers, et la tierce", "partie d vn denier,")
+                   + block("BT13", 600, "Pour cent de figues."))
+    lst = body.find(f".//{TEI}list")
+    assert [["".join(i.itertext()), len(i.findall(f"{TEI}lb"))] for i in lst] == [
+        ["Pour charge d huile cinq deniers, et la tiercepartie d vn denier,", 2], ["Pour cent de figues.", 1]]
+    assert not any((i.tail or "").strip() for i in lst) and not (lst.text or "").strip()
+
+
+def test_numerotation_sur_deux_lignes(tmp_path):
+    # meme cause : la deuxieme ligne sortait du <fw> et entrait dans le paragraphe
+    body = convert(tmp_path, block("BT1", 300, "Le com¬"), block("BT6", 50, "Feuillet", "premier") + block("BT2", 300, "mun."))
+    fw = body.find(f".//{TEI}fw[@type='numbering']")
+    assert fw.text == "Feuillet premier" and not (fw.tail or "").strip()

@@ -120,6 +120,7 @@ class ConversionContext:
     pending_pb: ET._Element | None = None
     pending_notes: list[ET._Element] = field(default_factory=list)
     last_target: ET._Element | None = None
+    margin_notes: list[ET._Element] = field(default_factory=list)
 
     def add_block(self, block: AltoBlock) -> None:
         """Ajoute un bloc ALTO dans le corps TEI.
@@ -142,7 +143,9 @@ class ConversionContext:
             # venus apres lui) le <pb/> remonterait une ou plusieurs pages plus haut.
             # (numero de page ou autre mention, « 7C. » par ex. : le texte qui suit peut continuer ce paragraphe,
             # et un <pb/> pose dans la division le laisserait derriere la suite du texte)
-            if self.last_text_element is not None and self.last_text_element is self.last_target:
+            if self.margin_notes and self.pending_pb is not None:
+                self.pending_notes.append(numbering)  # apres une note de marge : voir add_margin_note
+            elif self.last_text_element is not None and self.last_text_element is self.last_target:
                 self.place_pb(inside=self.last_text_element)
                 self.last_text_element.append(numbering)
             else:
@@ -159,8 +162,12 @@ class ConversionContext:
         if (block.label == "RunningTitleZone" and self.pending_pb is not None
                 and self.last_text_element is not None and self.last_text_element is self.last_target):
             spec = LADAS_TO_TEI[block.label]
-            self.place_pb(inside=self.last_text_element)
-            running_title = ET.SubElement(self.last_text_element, qname(spec.path[0]), dict(spec.attrs))
+            if self.margin_notes:  # apres une note de marge : voir add_margin_note
+                running_title = ET.Element(qname(spec.path[0]), dict(spec.attrs))
+                self.pending_notes.append(running_title)
+            else:
+                self.place_pb(inside=self.last_text_element)
+                running_title = ET.SubElement(self.last_text_element, qname(spec.path[0]), dict(spec.attrs))
             add_lines(running_title, lines_for_output(block))
             self._reset_inline_containers()
             return
@@ -173,6 +180,11 @@ class ConversionContext:
             note = ET.Element(qname(spec.path[0]), dict(spec.attrs))
             add_lines(note, lines_for_output(block))
             self.pending_notes.append(note)
+            return
+
+        if (block.label.startswith("MarginTextZone") and block.label != "MarginTextZone-ManuscriptAddendum"
+                and self.open_paragraph()):
+            self.add_margin_note(block)
             return
 
         # La lettrine est gardee en attente pour etre inseree dans le bloc de texte suivant.
@@ -193,6 +205,7 @@ class ConversionContext:
         # Si le bloc ne continue pas le precedent, on cree une nouvelle cible TEI.
         continuing = not (starts_with_drop or not self.should_continue_previous_text(block))
         if continuing and target is not None:
+            target.extend(self.margin_notes)  # manchettes a cote de ce paragraphe : a leur place, avant la suite
             self.place_pb(inside=target)
         if not continuing:
             parent = self.parent_for(block, spec)
@@ -210,15 +223,49 @@ class ConversionContext:
         if ET.QName(target).localname == "lg":
             add_verse_lines(target, lines)
         else:
-            add_lines(target, lines, use_lb=ET.QName(target).localname != "item")
+            add_lines(target, lines)
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
         if ET.QName(target).localname not in {"fw", "figure", "milestone", "stamp"} \
                 and block.label != "MarginTextZone-ManuscriptAddendum":  # mise en page, tampons, notes manuscrites : ne coupent pas le texte
             self.last_target = target
-        if ET.QName(target).localname in {"p", "ab", "quote"}:
-            self.last_text_element = target
+        if ET.QName(target).localname in {"p", "ab", "quote"} and not block.label.startswith("MarginTextZone"):
+            self.last_text_element = target  # (la suite du texte ne continue jamais une note de marge)
             self.last_text_block = block
+        if self.last_target is target:
+            self.margin_notes = []
+
+    def add_margin_note(self, block: AltoBlock) -> None:
+        """Ajoute une note de marge imprimee sans fermer le paragraphe ouvert.
+
+        La note suit le paragraphe dans la division ; si ce paragraphe continue ensuite (page suivante), elle y
+        entre a sa place, avant la suite du texte. En tete de page, elle attend le saut de page.
+
+        :param block: bloc ALTO MarginTextZone-*.
+        :type block: AltoBlock
+
+        :return: None; modifie le contexte TEI courant.
+        :rtype: None
+        """
+        spec = LADAS_TO_TEI.get(block.label, TeiElementSpec(("note",)))
+        wrapped = spec.wrapper_path == ("note",)
+        note = self.open_note if wrapped else None
+        if note is None:
+            note = ET.Element(qname("note"), {} if wrapped else dict(spec.attrs))
+            if self.pending_pb is not None:
+                self.pending_notes.append(note)
+            else:
+                (self.margin_notes or [self.last_text_element])[-1].addnext(note)
+                self.margin_notes.append(note)
+        self.open_note = note if wrapped else None
+        self.open_list = None
+        target = ET.SubElement(note, qname(spec.path[0]), dict(spec.attrs)) if wrapped else note
+        lines = lines_for_output(block)
+        if ET.QName(target).localname == "lg":
+            add_verse_lines(target, lines)
+        else:
+            add_lines(target, lines)
+        self.remember_block(block, target)
 
     def add_theatre_block(self, block: AltoBlock) -> bool:
         """Convertit un bloc selon les regles du mode theatre.
@@ -348,6 +395,7 @@ class ConversionContext:
             self.current_div.extend(self.pending_notes)
             self.pending_notes = []
             self.last_target = self.pending_pb  # le texte qui suit vient apres ce saut de page
+            self.margin_notes = []
             self.pending_pb = None
 
     def flush_drop_capital(self) -> None:
@@ -577,7 +625,7 @@ class ConversionContext:
             return False
         if block.label == "MainZone-Continued":
             return True
-        if block.label != "MainZone-P" or self.last_text_block is None:
+        if block.label != "MainZone-P" or self.last_text_block is None or self.margin_notes:
             return False
         if block.column is not None:
             return False
@@ -776,22 +824,17 @@ def add_lines(element: ET._Element, lines: Iterable[str], use_lb: bool = True) -
     :type element: ET._Element
     :param lines: lignes de texte a ajouter.
     :type lines: Iterable[str]
-    :param use_lb: ajoute un <lb/> avant chaque ligne si True.
+    :param use_lb: ajoute un <lb/> avant chaque ligne si True ; sinon les lignes sont separees par une espace.
     :type use_lb: bool
 
     :return: None; modifie element en place.
     :rtype: None
     """
-    previous = None
+    if not use_lb:
+        element.text = " ".join(filter(None, (element.text, *lines)))  # (jamais dans le tail : hors de l'element)
+        return
     for line in lines:
-        if use_lb:
-            previous = ET.SubElement(element, qname("lb"))
-            previous.tail = line
-        elif previous is None:
-            element.text = (element.text or "") + line
-            previous = element
-        else:
-            previous.tail = (previous.tail or "") + " " + line
+        ET.SubElement(element, qname("lb")).tail = line
 
 
 def verse_text_ends_hyphen(verse: ET._Element) -> bool:
