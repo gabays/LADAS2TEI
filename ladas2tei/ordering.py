@@ -115,7 +115,9 @@ def drop_capital_target(drop: AltoBlock, blocks: Sequence[AltoBlock]) -> AltoBlo
         overlaps = block.vpos < d_bottom and block.vpos + block.height > d_top
         if overlaps and block.hpos + block.width > d_right:
             candidates.append(block)
-    return min(candidates, key=lambda b: abs(b.vpos - d_top), default=None)
+    # Une note ou un numero d'article dans la marge de droite n'est pas le texte de la lettrine.
+    main = [block for block in candidates if block.label.startswith("MainZone")]
+    return min(main or candidates, key=lambda b: abs(b.vpos - d_top), default=None)
 
 
 def attach_drop_capitals(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:

@@ -43,3 +43,18 @@ def test_drop_capital_opens_following_paragraph(tmp_path):
     assert all(h.getparent().tag == f"{TEI}p" for h in body.iter(f"{TEI}hi"))
     # la zone "Continued" introduite par une lettrine devient un paragraphe à part entière
     assert first.get("rend") is None and len(paragraphs) == 2
+
+
+def test_drop_capital_ignores_article_number_in_right_margin(tmp_path):
+    # Ordonnance de 1570 (Plantin) : le numero d'article, dans la marge de droite, attirait la lettrine du paragraphe.
+    margin = """<TextBlock ID="b4" TAGREFS="BT4" HPOS="965" VPOS="79" WIDTH="30" HEIGHT="20">
+      <TextLine ID="l5" TAGREFS="LT1"><String CONTENT="XVI."/></TextLine>
+    </TextBlock>
+  </PrintSpace>"""
+    tag = '<OtherTag ID="BT4" LABEL="MarginTextZone-P"/><OtherTag ID="LT1"'
+    path = tmp_path / "page_001.xml"
+    path.write_text(ALTO.replace("</PrintSpace>", margin).replace('<OtherTag ID="LT1"', tag), encoding="utf-8")
+    body = build_tei([path]).getroot().find(f".//{TEI}body")
+
+    hi = body.find(f".//{TEI}hi")
+    assert hi.getparent().tag == f"{TEI}p" and hi.tail.startswith("Ous auez")
