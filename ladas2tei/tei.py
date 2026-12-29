@@ -33,7 +33,7 @@ def build_tei(
     pages = []
 
     # On lit et on ordonne chaque page avant de commencer a creer le TEI.
-    for path in sort_alto_files(alto_files):
+    for path in sort_alto_files(alto_files) if conversion.sort_pages else alto_files:
         parsed_page = parse_alto(path)
         ordered_page = order_theatre_page(parsed_page) if conversion.theatre else order_page(parsed_page)
         pages.append(ordered_page)

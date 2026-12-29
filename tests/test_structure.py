@@ -1,5 +1,6 @@
 from lxml import etree as ET
 
+from ladas2tei.models import TeiConversion
 from ladas2tei.tei import build_tei
 
 TEI = "{http://www.tei-c.org/ns/1.0}"
@@ -350,3 +351,15 @@ def test_deux_zones_de_titre_font_deux_head(tmp_path):
 def test_mot_coupe_entre_deux_zones_de_titre(tmp_path):
     body = convert(tmp_path, block("BT4", 100, "DES CAVSES ET RAI¬") + block("BT4", 320, "SONS DE LA PRINSE"))
     assert len(list(body.iter(f"{TEI}head"))) == 1
+
+
+def test_l_ordre_recu_est_garde_sur_demande(tmp_path):
+    # feuillets relies dans le desordre : l'appelant donne les pages dans l'ordre du texte
+    files = []
+    for i in (1, 3, 2):
+        f = tmp_path / f"p_{i}.xml"
+        f.write_text(page(block("BT1", 100, f"page {i}")), encoding="utf-8")
+        files.append(f)
+    vues = lambda **o: [pb.get("facs")[-5] for pb in build_tei(files, TeiConversion(**o)).iter(f"{TEI}pb")]
+    assert vues() == ["1", "2", "3"]
+    assert vues(sort_pages=False) == ["1", "3", "2"]

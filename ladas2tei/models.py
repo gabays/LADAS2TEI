@@ -106,6 +106,9 @@ class TeiConversion:
     :type article: bool
     :param theatre: active le mode theatre.
     :type theatre: bool
+    :param sort_pages: trie les fichiers par nom ; False garde l'ordre recu
+        (feuillets relies dans le desordre, remis par l'appelant dans l'ordre du texte).
+    :type sort_pages: bool
 
     :return: Configuration passee a build_tei().
     :rtype: TeiConversion
@@ -115,3 +118,4 @@ class TeiConversion:
     metadata: dict[str, str] = field(default_factory=dict)
     article: bool = False
     theatre: bool = False
+    sort_pages: bool = True
