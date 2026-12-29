@@ -205,6 +205,21 @@ def test_signatures_a_droite_ne_sont_pas_une_colonne():
     assert [b.block_id for b in order_by_coordinates(blocs)] == ["fait", "charles", "dessoubs", "bourdin", "lue", "signe", "auquel"]
 
 
+def test_petits_titres_cales_a_droite_ne_sont_pas_une_colonne():
+    # Sacre et coronnement, p. 14 : « Oraison. » en fin de derniere ligne, au-dessus de la priere qu'il annonce
+    from ladas2tei.models import AltoBlock
+    from ladas2tei.ordering import order_by_coordinates
+
+    def bloc(i, label, h, v, w, haut):
+        return AltoBlock(label=label, lines=(i,), block_id=i, hpos=h, vpos=v, width=w, height=haut)
+
+    blocs = [bloc("suite", "MainZone-Continued", 259, 182, 901, 146), bloc("apres", "MainZone-P", 247, 329, 918, 574),
+             bloc("seigneur", "MainZone-P", 250, 911, 904, 385), bloc("chantee", "MainZone-P", 242, 1295, 912, 238),
+             bloc("dieu", "MainZone-P", 246, 1537, 903, 193), bloc("oraison1", "MainZone-Head", 1026, 860, 125, 50),
+             bloc("oraison2", "MainZone-Head", 1021, 1489, 125, 44)]
+    assert [b.block_id for b in order_by_coordinates(blocs)] == ["suite", "apres", "oraison1", "seigneur", "chantee", "oraison2", "dieu"]
+
+
 def test_note_manuscrite_en_tete_ne_coupe_pas_le_paragraphe(tmp_path):
     # Lettres patentes de 1591, p. 5 : le folio manuscrit « 338 » au-dessus de la suite du paragraphe
     body = convert(tmp_path, block("BT1", 300, "ville de Char¬") + block("BT8", 1400, "A ij"),

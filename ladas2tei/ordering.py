@@ -348,10 +348,16 @@ def detect_reading_columns(blocks: Sequence[AltoBlock]) -> list[int]:
     # toute la largeur : ce ne sont pas des colonnes (ex. signatures a droite sous des paragraphes pleins).
     for left, right in zip(significant_groups, significant_groups[1:]):
         start = min(right)
+        # Bord droit du bloc le plus court de la colonne de droite : un petit titre cale en fin de ligne
+        # (« Oraison. ») tient sous le paragraphe, un vrai bloc de colonne le depasse toujours.
+        edges = [block.hpos + block.width for block in blocks if block.hpos in right and block.text and block.width]
+        edge = min(edges, default=float("inf"))
         for block in blocks:
             if block.hpos is None or not block.text or not block.width:
                 continue
-            if left[0] <= block.hpos <= left[-1] and block.hpos + block.width > start + COLUMN_GAP // 2:
+            if not left[0] <= block.hpos <= left[-1]:
+                continue
+            if block.hpos + block.width > start + COLUMN_GAP // 2 or block.hpos + block.width >= edge:
                 return []
     return columns
 
