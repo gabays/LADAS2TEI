@@ -140,7 +140,9 @@ def parse_alto(path: str | Path) -> AltoPage:
             )
         )
     blocks.extend(blocks_from_unlabeled_lines(unlabeled_lines, blocks))
-    return AltoPage(source=xml_path, blocks=tuple(blocks))
+    page = tree.find(f".//{{{ALTO_NS}}}Page")
+    width, height = (parse_int(page.get(key)) for key in ("WIDTH", "HEIGHT")) if page is not None else (None, None)
+    return AltoPage(source=xml_path, blocks=tuple(blocks), width=width, height=height)
 
 
 def parse_int(value: str | None) -> int | None:

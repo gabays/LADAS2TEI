@@ -12,6 +12,7 @@ COLUMN_GAP = 300
 ARTICLE_COLUMN_GAP = 230
 MIN_BLOCKS_FOR_COLUMNS = 6
 MIN_BLOCKS_PER_COLUMN = 3
+FACING_PAGES_RATIO = 1.05
 ARTICLE_LABELS = {"Article", "Article-Continued", "Article-MultipleCol"}
 ARTICLE_CONTAINER_LABELS = ARTICLE_LABELS | {"TableZone"}
 
@@ -26,6 +27,11 @@ def order_page(page: AltoPage) -> AltoPage:
     :rtype: AltoPage
     """
     blocks = [block for block in page.blocks if not is_empty_ignored_block(block)]
+    facing_pages = split_facing_pages(blocks, page.width, page.height)
+    if facing_pages:
+        # Deux pages photographiees ensemble : toute la page de gauche, puis toute celle de droite.
+        ordered = [block for half in facing_pages for block in order_page(replace(page, blocks=half, width=None)).blocks]
+        return replace(page, blocks=tuple(ordered))
     top_blocks, content_blocks = split_top_of_page(blocks)
 
     # On choisit d'abord le cas de mise en page, puis seulement le tri.
@@ -39,6 +45,45 @@ def order_page(page: AltoPage) -> AltoPage:
 
     ordered = sorted(top_blocks, key=top_block_key) + merge_split_head_blocks(ordered_content)
     return AltoPage(source=page.source, blocks=tuple(attach_drop_capitals(ordered)))
+
+
+def split_facing_pages(
+    blocks: Sequence[AltoBlock], width: int | None, height: int | None
+) -> tuple[tuple[AltoBlock, ...], tuple[AltoBlock, ...]] | None:
+    """Separe les blocs de deux pages photographiees sur une meme image.
+
+    Il faut une image plus large que haute, du texte principal des deux cotes et, vers le milieu,
+    une bande verticale qu'aucun bloc de texte ne traverse.
+
+    :param blocks: blocs ALTO de l'image.
+    :type blocks: Sequence[AltoBlock]
+    :param width: largeur de l'image.
+    :type width: int | None
+    :param height: hauteur de l'image.
+    :type height: int | None
+
+    :return: Blocs de la page de gauche et de celle de droite, ou None pour une page simple.
+    :rtype: tuple[tuple[AltoBlock, ...], tuple[AltoBlock, ...]] | None
+    """
+    if not width or not height or width <= FACING_PAGES_RATIO * height:
+        return None
+    placed = [block for block in blocks if block.hpos is not None and block.width]
+    # Le pli : la plus large bande libre dont le milieu tombe dans le tiers central de l'image.
+    gutter, widest, reached = None, 0, 0
+    for left, right in sorted((block.hpos, block.hpos + block.width) for block in placed) + [(width, width)]:
+        middle = (reached + left) / 2
+        if left - reached > widest and width / 3 < middle < 2 * width / 3:
+            gutter, widest = middle, left - reached
+        reached = max(reached, right)
+    if gutter is None:
+        return None
+    halves = (
+        tuple(block for block in blocks if (block.hpos or 0) < gutter),
+        tuple(block for block in blocks if (block.hpos or 0) >= gutter),
+    )
+    if not all(any(block.text and block.label.startswith(("MainZone", "TitlePageZone")) for block in half) for half in halves):
+        return None
+    return halves
 
 
 DROP_CAPITAL_LABELS = {"DropCapitalZone", "MainZone-DropCapital"}

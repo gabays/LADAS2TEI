@@ -79,6 +79,10 @@ class AltoPage:
     :type source: Path
     :param blocks: blocs extraits de la page.
     :type blocks: tuple[AltoBlock, ...]
+    :param width: largeur de la page, si elle est connue.
+    :type width: int | None
+    :param height: hauteur de la page, si elle est connue.
+    :type height: int | None
 
     :return: Page prete pour le tri et la conversion.
     :rtype: AltoPage
@@ -86,6 +90,8 @@ class AltoPage:
 
     source: Path
     blocks: tuple[AltoBlock, ...]
+    width: int | None = None
+    height: int | None = None
 
 
 @dataclass

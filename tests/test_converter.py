@@ -254,6 +254,32 @@ class LadasToTeiSimpleAndMultipleTest(unittest.TestCase):
             [block.text for block in ordered.blocks],
         )
 
+    def test_ordering_reads_facing_pages_one_after_the_other(self):
+        # Ordonnance de 1570 (Plantin), photographiee en doubles pages : la page de droite se melait a celle de gauche.
+        def half(name, x, y):
+            return [
+                AltoBlock("NumberingZone", (f"{len(name)}",), hpos=x, vpos=40 + y, width=30, height=20),
+                AltoBlock("RunningTitleZone", (f"{name} title",), hpos=x + 200, vpos=30 + y, width=150, height=30),
+                AltoBlock("MainZone-Continued", (f"{name} a",), hpos=x, vpos=80 + y, width=600, height=300),
+                AltoBlock("MarginTextZone-P", (f"{name} note",), hpos=x + 610, vpos=420 + y, width=40, height=20),
+                AltoBlock("MainZone-P", (f"{name} b",), hpos=x, vpos=400 + y, width=600, height=500),
+                AltoBlock("QuireMarksZone", (f"{name} mark",), hpos=x + 500, vpos=910 + y, width=80, height=20),
+            ]
+
+        blocks = half("right", 850, -20) + half("left", 60, 0)
+        ordered = order_page(AltoPage(Path("facing.xml"), tuple(blocks), width=1600, height=1200))
+
+        self.assertEqual(
+            [f"{name} {part}" if part else str(len(name))
+             for name in ("left", "right") for part in ("", "title", "a", "b", "note", "mark")],
+            [block.text for block in ordered.blocks],
+        )
+
+        # Une image en largeur dont un bloc traverse le milieu reste une page simple.
+        wide = AltoBlock("MainZone-P", ("across",), hpos=100, vpos=1000, width=1300, height=50)
+        ordered = order_page(AltoPage(Path("wide.xml"), (*blocks, wide), width=1600, height=1200))
+        self.assertEqual("across", ordered.blocks[-1].text)
+
     def test_cli_theatre_option_serializes_speeches(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "theatre.xml"
