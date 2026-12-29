@@ -205,6 +205,10 @@ def order_by_coordinates(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:
     """
     columns = detect_reading_columns(blocks)
     if len(columns) < 2:
+        # Un titre sur toute la largeur, au-dessus de deux colonnes, ne doit pas empecher de les voir.
+        heading, body = split_leading_headings(blocks)
+        if heading and len(detect_reading_columns(body)) >= 2:
+            return heading + order_by_coordinates(body)
         ordered = sorted(blocks, key=layout_key)
     else:
         ordered = sorted(
@@ -217,6 +221,25 @@ def order_by_coordinates(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:
         )
     ordered = move_question_label_before_heading(ordered)
     return ordered
+
+
+def split_leading_headings(blocks: Sequence[AltoBlock]) -> tuple[list[AltoBlock], list[AltoBlock]]:
+    """Separe les titres places au-dessus de tout le reste de la page.
+
+    :param blocks: blocs ALTO de contenu.
+    :type blocks: Sequence[AltoBlock]
+
+    :return: Deux listes: titres de tete, puis le reste.
+    :rtype: tuple[list[AltoBlock], list[AltoBlock]]
+    """
+    rest = sorted(blocks, key=layout_key)
+    heading: list[AltoBlock] = []
+    while len(rest) > 1 and rest[0].label == "MainZone-Head" and None not in (rest[0].vpos, rest[0].height):
+        bottom = rest[0].vpos + rest[0].height
+        if any(block.vpos is None or block.vpos < bottom for block in rest[1:]):
+            break
+        heading.append(rest.pop(0))
+    return heading, rest
 
 
 def detect_reading_columns(blocks: Sequence[AltoBlock]) -> list[int]:

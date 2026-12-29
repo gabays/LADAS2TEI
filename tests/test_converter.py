@@ -240,6 +240,20 @@ class LadasToTeiSimpleAndMultipleTest(unittest.TestCase):
             [block.text for block in ordered.blocks],
         )
 
+    def test_ordering_reads_columns_under_a_full_width_heading(self):
+        # Arbre genealogique (bsb10177975, p. 37) : le titre en pleine largeur faisait lire les deux colonnes rangee par rangee.
+        blocks = [AltoBlock("MainZone-Head", ("title",), hpos=100, vpos=60, width=900, height=80)]
+        for n in range(3):
+            blocks.append(AltoBlock("MainZone-Item", (f"left {n}",), hpos=100, vpos=300 + 100 * n, width=250, height=60))
+            blocks.append(AltoBlock("MainZone-Item", (f"right {n}",), hpos=600, vpos=300 + 100 * n, width=250, height=60))
+
+        ordered = order_page(AltoPage(Path("tree.xml"), tuple(blocks)))
+
+        self.assertEqual(
+            ["title", "left 0", "left 1", "left 2", "right 0", "right 1", "right 2"],
+            [block.text for block in ordered.blocks],
+        )
+
     def test_cli_theatre_option_serializes_speeches(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "theatre.xml"
