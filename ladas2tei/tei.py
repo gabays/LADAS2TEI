@@ -227,10 +227,11 @@ class ConversionContext:
         self.insert_drop_capital(target, n_before)
         self.remember_block(block, target)
         if ET.QName(target).localname not in {"fw", "figure", "milestone", "stamp"} \
-                and block.label != "MarginTextZone-ManuscriptAddendum":  # mise en page, tampons, notes manuscrites : ne coupent pas le texte
+                and block.label != "MarginTextZone-ManuscriptAddendum" \
+                and not block.label.startswith("GraphicZone"):  # mise en page, tampons, notes manuscrites, images : ne coupent pas le texte
             self.last_target = target
-        if ET.QName(target).localname in {"p", "ab", "quote"} and not block.label.startswith("MarginTextZone"):
-            self.last_text_element = target  # (la suite du texte ne continue jamais une note de marge)
+        if ET.QName(target).localname in {"p", "ab", "quote"} and not block.label.startswith(("MarginTextZone", "GraphicZone")):
+            self.last_text_element = target  # (la suite du texte ne continue jamais une note de marge ni une legende)
             self.last_text_block = block
         if self.last_target is target:
             self.margin_notes = []
@@ -524,7 +525,9 @@ class ConversionContext:
         # Les conteneurs d'article sont deja crees par parent_for().
         if block.label in {"Article", "Article-Continued", "Article-MultipleCol"}:
             return parent
-        if block.label == "MainZone-Head" and self.can_merge_head(block):
+        # Chaque zone de titre fait son <head> ; seul un mot coupe d'une zone a l'autre les reunit.
+        if (block.label == "MainZone-Head" and self.can_merge_head(block)
+                and "".join(self.current_div[-1].itertext()).rstrip().endswith(("¬", "-"))):
             return self.current_div[-1]
 
         # Un titre de partie graphique va dans la premiere partie encore sans titre.
@@ -596,12 +599,12 @@ class ConversionContext:
         self.column_breaks.add(block.column)
 
     def can_merge_head(self, block: AltoBlock) -> bool:
-        """Verifie si un titre doit prolonger le titre precedent.
+        """Verifie si un titre suit directement un autre titre (meme division).
 
         :param block: bloc ALTO courant.
         :type block: AltoBlock
 
-        :return: True si le titre peut etre fusionne avec le titre precedent.
+        :return: True si le titre reste dans la division du titre precedent.
         :rtype: bool
         """
         if block.label != "MainZone-Head" or len(self.current_div) == 0:

@@ -44,7 +44,7 @@ def order_page(page: AltoPage) -> AltoPage:
         ordered_content = order_by_coordinates(content_blocks)
 
     ordered = sorted(top_blocks, key=top_block_key) + merge_split_head_blocks(ordered_content)
-    return AltoPage(source=page.source, blocks=tuple(attach_drop_capitals(ordered)))
+    return AltoPage(source=page.source, blocks=tuple(attach_graphic_captions(attach_drop_capitals(ordered))))
 
 
 def split_facing_pages(
@@ -136,6 +136,36 @@ def attach_drop_capitals(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:
             continue
         ordered.remove(drop)
         ordered.insert(ordered.index(target), drop)
+    return ordered
+
+
+GRAPHIC_CAPTION_LABELS = {"GraphicZone-Head", "GraphicZone-Ab", "GraphicZone-P"}
+
+
+def attach_graphic_captions(blocks: Sequence[AltoBlock]) -> list[AltoBlock]:
+    """Place chaque legende juste apres l'image qui la contient.
+
+    Deux images cote a cote ont leurs legendes a la meme hauteur : l'ordre des positions seul
+    donnerait les deux legendes a la derniere image. Une image en plusieurs parties (GraphicZone-Part)
+    garde l'ordre des positions : chaque titre y va a la premiere partie sans titre (tei.py).
+
+    :param blocks: blocs ordonnes de la page.
+    :type blocks: Sequence[AltoBlock]
+
+    :return: Blocs reordonnes.
+    :rtype: list[AltoBlock]
+    """
+    if any(block.label == "GraphicZone-Part" for block in blocks):
+        return list(blocks)
+    containers = [block for block in blocks if block.label == "GraphicZone"]
+    owners = {id(block): smallest_containing_container(block, containers)
+              for block in blocks if block.label in GRAPHIC_CAPTION_LABELS}
+    ordered = []
+    for block in blocks:
+        if owners.get(id(block)) is not None:
+            continue
+        ordered.append(block)
+        ordered += [other for other in blocks if owners.get(id(other)) is block]
     return ordered
 
 

@@ -6,7 +6,7 @@ TEI = "{http://www.tei-c.org/ns/1.0}"
 TAGS = """<Tags><OtherTag ID="BT1" LABEL="MainZone-P"/><OtherTag ID="BT2" LABEL="MainZone-Continued"/>
 <OtherTag ID="BT3" LABEL="MainZone-Lg"/><OtherTag ID="BT4" LABEL="MainZone-Head"/>
 <OtherTag ID="BT5" LABEL="TitlePageZone"/><OtherTag ID="BT6" LABEL="NumberingZone"/>
-<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="BT10" LABEL="StampZone"/><OtherTag ID="BT11" LABEL="MarginTextZone-ManuscriptAddendum"/><OtherTag ID="BT12" LABEL="MarginTextZone-P"/><OtherTag ID="BT13" LABEL="MainZone-Item"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
+<OtherTag ID="BT7" LABEL="DigitizationArtefactZone"/><OtherTag ID="BT8" LABEL="QuireMarksZone"/><OtherTag ID="BT9" LABEL="RunningTitleZone"/><OtherTag ID="BT10" LABEL="StampZone"/><OtherTag ID="BT11" LABEL="MarginTextZone-ManuscriptAddendum"/><OtherTag ID="BT12" LABEL="MarginTextZone-P"/><OtherTag ID="BT13" LABEL="MainZone-Item"/><OtherTag ID="BT14" LABEL="GraphicZone"/><OtherTag ID="BT15" LABEL="GraphicZone-Head"/><OtherTag ID="LT1" LABEL="DefaultLine"/></Tags>"""
 
 
 def page(blocks: str) -> str:
@@ -296,3 +296,42 @@ def test_numerotation_sur_deux_lignes(tmp_path):
     body = convert(tmp_path, block("BT1", 300, "Le com¬"), block("BT6", 50, "Feuillet", "premier") + block("BT2", 300, "mun."))
     fw = body.find(f".//{TEI}fw[@type='numbering']")
     assert fw.text == "Feuillet premier" and not (fw.tail or "").strip()
+
+
+def boite(tag: str, hpos: int, vpos: int, width: int, height: int, *lines: str) -> str:
+    content = "".join(f'<TextLine TAGREFS="LT1"><String CONTENT="{l}"/></TextLine>' for l in lines)
+    return f'<TextBlock TAGREFS="{tag}" HPOS="{hpos}" VPOS="{vpos}" WIDTH="{width}" HEIGHT="{height}">{content}</TextBlock>'
+
+
+def test_legende_dans_sa_figure(tmp_path):
+    # Figure et exposition des medailles, 1572 : « Endroict » et « Reuers », chacun au-dessus de sa medaille ;
+    # la legende de gauche est plus basse que le cadre de droite
+    body = convert(tmp_path, boite("BT15", 84, 680, 210, 63, "Endroict") + boite("BT14", 77, 675, 443, 557)
+                   + boite("BT15", 629, 681, 196, 71, "Reuers") + boite("BT14", 524, 674, 462, 566)
+                   + boite("BT4", 219, 505, 567, 145, "MEDAILLE") + boite("BT1", 54, 1245, 874, 230, "Le mercredy"))
+    div = body.find(f"{TEI}div")
+    assert [ET.QName(e).localname for e in div if ET.QName(e).localname != "pb"] == ["head", "figure", "figure", "p"]
+    assert ["".join(f.itertext()).strip() for f in div.iter(f"{TEI}figure")] == ["Reuers", "Endroict"]
+    assert all(ET.QName(f[0]).localname == "head" for f in div.iter(f"{TEI}figure"))
+
+
+def test_la_legende_ne_change_rien_a_la_suite_du_texte(tmp_path):
+    figure, suite = boite("BT14", 77, 100, 443, 557), block("BT2", 700, "mence ici.")
+    noms = lambda body: [ET.QName(e).localname for e in body.find(f"{TEI}div")]  # noqa: E731
+    sans = noms(convert(tmp_path, block("BT1", 200, "Le texte com¬"), figure + suite))
+    avec = noms(convert(tmp_path, block("BT1", 200, "Le texte com¬"), figure + boite("BT15", 84, 110, 210, 63, "Reuers") + suite))
+    assert avec == sans
+
+
+def test_deux_zones_de_titre_font_deux_head(tmp_path):
+    # Tumbeaux des Brise-Croix, p. 5 : le titre de la piece, un blanc, puis « SONNET. »
+    body = convert(tmp_path, block("BT4", 100, "De Gaſpar de Colligni,", "Montcontour,") + block("BT4", 320, "SONNET.")
+                   + block("BT3", 600, "L Admiral ſauoit bien"))
+    div = body.find(f"{TEI}div")
+    assert ["".join(h.itertext()) for h in div.findall(f"{TEI}head")] == ["De Gaſpar de Colligni,Montcontour,", "SONNET."]
+    assert div.find(f"{TEI}lg") is not None and len(list(body.iter(f"{TEI}div"))) == 1
+
+
+def test_mot_coupe_entre_deux_zones_de_titre(tmp_path):
+    body = convert(tmp_path, block("BT4", 100, "DES CAVSES ET RAI¬") + block("BT4", 320, "SONS DE LA PRINSE"))
+    assert len(list(body.iter(f"{TEI}head"))) == 1
