@@ -181,7 +181,7 @@ def order_theatre_page(page: AltoPage) -> AltoPage:
     blocks = [block for block in page.blocks if not is_empty_ignored_block(block)]
     top_blocks, content_blocks = split_top_of_page(blocks)
     ordered = sorted(top_blocks, key=top_block_key) + order_by_coordinates(content_blocks)
-    return AltoPage(source=page.source, blocks=tuple(ordered))
+    return AltoPage(source=page.source, blocks=tuple(attach_drop_capitals(ordered)))
 
 
 def split_top_of_page(blocks: Sequence[AltoBlock]) -> tuple[list[AltoBlock], list[AltoBlock]]:

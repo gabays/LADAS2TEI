@@ -254,7 +254,7 @@ def test_note_et_tampon_au_verso_de_la_page_de_titre(tmp_path):
     assert tp.find(f".//{TEI}stamp") is None and tp.find(f".//{TEI}note") is None
     assert len(list(tp.iter(f"{TEI}pb"))) <= 1
     ordre = [ET.QName(e).localname for e in body.iter(f"{TEI}pb", f"{TEI}ab", f"{TEI}note", f"{TEI}stamp")]
-    assert ordre == ["pb", "ab", "pb", "note", "stamp"]
+    assert ordre == ["pb", "ab", "pb", "note", "note", "stamp"]  # le tampon est dans sa propre note (validity.py)
 
 
 def test_tampon_en_tete_de_page_suit_le_saut_de_page(tmp_path):

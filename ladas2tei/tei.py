@@ -13,6 +13,7 @@ from ladas2tei.constantes import NSMAP, TEI_NS, XML_NS, qname
 from ladas2tei.mappings import CUMULATIVE_PARENT_LABELS, EMPTY_TEXT_CONTAINER_LABELS, LADAS_TO_TEI
 from ladas2tei.models import AltoBlock, AltoPage, TeiConversion, TeiElementSpec
 from ladas2tei.ordering import DROP_CAPITAL_LABELS, is_empty_ignored_block, order_page, order_theatre_page
+from ladas2tei.validity import make_valid
 
 
 def build_tei(
@@ -65,6 +66,7 @@ def build_tei(
         context.flush_drop_capital()
         context.flush_pb()
 
+    make_valid(root)
     return ET.ElementTree(root)
 
 
@@ -299,6 +301,7 @@ class ConversionContext:
         if block.label == "MainZone-Lg":
             lg = ET.SubElement(self.speech_parent(), qname("lg"))
             add_verse_lines(lg, block.lines)
+            self.insert_drop_capital(lg, 0)
             self.remember_block(block, lg)
             self._reset_text_context()
             return True
@@ -306,6 +309,7 @@ class ConversionContext:
         if block.label == "MainZone-PStyled":
             stage = ET.SubElement(self.speech_parent(), qname("stage"))
             add_lines(stage, block.lines)
+            self.insert_drop_capital(stage, 0)
             self.remember_block(block, stage)
             self._reset_text_context()
             return True
@@ -313,6 +317,7 @@ class ConversionContext:
         if block.label in THEATRE_PARAGRAPH_LABELS:
             paragraph = ET.SubElement(self.speech_parent(), qname("p"), theatre_paragraph_attrs(block.label))
             add_lines(paragraph, block.lines)
+            self.insert_drop_capital(paragraph, 0)
             self.remember_block(block, paragraph)
             self.last_text_element = paragraph
             self.last_text_block = block
@@ -971,20 +976,41 @@ def build_header(title: str, metadata: dict[str, str]) -> ET._Element:
     resp_stmt.set(f"{{{XML_NS}}}id", "resp1")
     ET.SubElement(resp_stmt, qname("resp")).text = "Encoding"
     ET.SubElement(resp_stmt, qname("persName")).text = metadata.get("encoder", "Juliette Janes")
+    # TEI : un editeur d'abord, puis la date et <availability> ; sans editeur, seulement un paragraphe.
     publication_stmt = ET.SubElement(file_desc, qname("publicationStmt"))
+    publication = ET.Element(qname("p"))
+    publication.text = metadata.get("publication", "Generated from LADaS-annotated ALTO")
     if metadata.get("publisher"):
         ET.SubElement(publication_stmt, qname("publisher")).text = metadata["publisher"]
-    if metadata.get("date"):
-        ET.SubElement(publication_stmt, qname("date"), when=metadata["date"]).text = metadata["date"]
-    ET.SubElement(publication_stmt, qname("p")).text = metadata.get(
-        "publication", "Generated from LADaS-annotated ALTO"
-    )
+        if metadata.get("date"):
+            publication_stmt.append(date_element(metadata["date"]))
+        ET.SubElement(publication_stmt, qname("availability")).append(publication)
+    else:
+        publication_stmt.append(publication)
+        if metadata.get("date"):
+            publication.text += " "
+            publication.append(date_element(metadata["date"]))
     source_desc = ET.SubElement(file_desc, qname("sourceDesc"))
     ET.SubElement(source_desc, qname("p")).text = metadata.get("source", "LADaS")
     revision = ET.SubElement(header, qname("revisionDesc"))
     change = ET.SubElement(revision, qname("change"), when=str(date.today()), who="#resp1")
     change.text = "Generation du XML TEI depuis ALTO annote LADaS"
     return header
+
+
+def date_element(value: str) -> ET._Element:
+    """Cree un element <date> ; @when seulement pour une date normalisee (AAAA, AAAA-MM ou AAAA-MM-JJ).
+
+    :param value: date lue dans les metadonnees.
+    :type value: str
+
+    :return: Element TEI <date>.
+    :rtype: ET._Element
+    """
+    attrs = {"when": value} if re.fullmatch(r"\d{4}(-\d{2}(-\d{2})?)?", value) else {}
+    element = ET.Element(qname("date"), attrs)
+    element.text = value
+    return element
 
 
 def document_title(pages: Sequence[AltoPage]) -> str:

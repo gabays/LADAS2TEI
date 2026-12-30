@@ -96,11 +96,13 @@ dans le dossier parent.
 | `ladas2tei/alto.py` | Lecture ALTO, recuperation du texte et tri des fichiers |
 | `ladas2tei/ordering.py` | Ordre de lecture des blocs dans une page |
 | `ladas2tei/tei.py` | Construction du TEI |
+| `ladas2tei/validity.py` | Mise en conformite avec le schema `tei_all` |
 | `ladas2tei/mappings.py` | Correspondances entre labels LADaS et elements TEI |
 | `ladas2tei/models.py` | Création des classes|
 | `ladas2tei/metadata.py` |Traitement des métadonnées|
 | `ladas2tei/constantes.py` | Namespaces XML |
 | `tests/test_converter.py` | Tests de regression |
+| `tests/test_validity.py` | Tests de conformite avec `tei_all` |
 
 ## Deroulement d'une conversion
 
@@ -109,4 +111,5 @@ dans le dossier parent.
 3. `parse_alto()` transforme chaque page en blocs `AltoBlock`.
 4. `ordering.py` replace les blocs selon les coordonnees et les colonnes.
 5. `tei.py` cree l'arbre TEI.
-6. `write_tei()` ecrit le fichier final.
+6. `make_valid()` place tampons et textes la ou le schema TEI les admet, sans changer le texte.
+7. `write_tei()` ecrit le fichier final.
