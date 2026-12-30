@@ -193,7 +193,17 @@ def split_top_of_page(blocks: Sequence[AltoBlock]) -> tuple[list[AltoBlock], lis
     :return: Deux listes: blocs de haut de page, puis blocs de contenu.
     :rtype: tuple[list[AltoBlock], list[AltoBlock]]
     """
-    top_blocks = [block for block in blocks if is_top_page_furniture(block)]
+    # Une date imprimee sous la fin d'un texte commence sur la page d'avant reste sous ce texte.
+    first_text = min(
+        (block.vpos for block in blocks
+         if block.vpos is not None and block.text and block.label.startswith("MainZone") and block.label != "MainZone-Dateline"),
+        default=None,
+    )
+    top_blocks = [
+        block for block in blocks
+        if is_top_page_furniture(block)
+        and not (block.label == "MainZone-Dateline" and first_text is not None and first_text < block.vpos)
+    ]
     content_blocks = [block for block in blocks if block not in top_blocks]
     return top_blocks, content_blocks
 
