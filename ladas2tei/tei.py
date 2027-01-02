@@ -66,6 +66,7 @@ def build_tei(
         context.flush_drop_capital()
         context.flush_pb()
 
+    join_continued(root)
     make_valid(root)
     return ET.ElementTree(root)
 
@@ -596,8 +597,8 @@ class ConversionContext:
         :return: None; ajoute un milestone si necessaire.
         :rtype: None
         """
-        if block.column is None or block.column in self.column_breaks:
-            return
+        if block.column is None or block.column in self.column_breaks or block.label.startswith("MarginTextZone"):
+            return  # (une note de marge n'est pas le debut d'une colonne)
         if ET.QName(target).localname not in {"p", "ab", "quote"}:
             return
         target.append(ET.Element(qname("milestone"), unit="column", n=str(block.column)))
@@ -685,6 +686,46 @@ class ConversionContext:
         """
         self.open_note = None
         self.open_list = None
+
+
+BETWEEN_PARTS = {"pb", "fw", "milestone", "note", "stamp", "figure", "gap"}  # entre les deux moities d'un texte coupe
+
+
+def join_continued(root: ET._Element) -> int:
+    """Rattache les suites de texte (MainZone-Continued) restees seules dans un <ab rend="continued">.
+
+    La conversion ne continue qu'un paragraphe ecrit juste avant. Un article de liste ou une date coupes par la page, un
+    paragraphe suivi d'une page blanche, photographiee deux fois ou illustree, gardaient leur suite a part : « le hu¬ » puis
+    « guenot ». Les sauts de page, notes et images qui les separent entrent a leur place dans le texte.
+    Apres un vers, un titre ou une signature, rien ne dit ce que la suite continue : elle reste a part.
+
+    :param root: racine TEI, modifiee sur place.
+    :type root: ET._Element
+
+    :return: Nombre de suites rattachees.
+    :rtype: int
+    """
+    joined = 0
+    for part in list(root.iter(qname("ab"))):
+        if part.get("rend") != "continued":
+            continue
+        between, element = [], part.getprevious()
+        while element is not None and isinstance(element.tag, str) and ET.QName(element).localname in BETWEEN_PARTS:
+            between.insert(0, element)
+            element = element.getprevious()
+        if element is not None and element.tag == qname("list") and len(element):
+            element = element[-1]
+        if element is None or element.tag not in {qname(tag) for tag in ("p", "ab", "quote", "item", "dateline")}:
+            continue
+        element.extend(between)
+        if part.text and len(element):
+            element[-1].tail = (element[-1].tail or "") + part.text
+        elif part.text:
+            element.text = (element.text or "") + part.text
+        element.extend(list(part))
+        part.getparent().remove(part)
+        joined += 1
+    return joined
 
 
 def nearest_article(element: ET._Element) -> ET._Element | None:
@@ -878,8 +919,9 @@ def add_verse_lines(element: ET._Element, lines: Iterable[str]) -> None:
         # fin de vers rejetee a la ligne (« trousser bagage, », « dif¬ / famans ») : courte, sans capitale,
         # et le vers recompose ne depasse pas un vers entier de la strophe (ou le mot y est coupe). Un vers
         # court qui alterne avec des vers longs (« qu'il baigne ») ferait un vers trop long : il garde son <l>.
-        rejet = verse is not None and texte[:1].islower() and len(texte) < 0.7 * longueur and (
-            longueur + len(texte) <= 1.15 * plein or verse_text_ends_hyphen(verse))
+        # Un mot coupe (« de Lan¬ / guedoc seconde, », a cote d'une lettrine) continue toujours le meme vers.
+        rejet = verse is not None and texte[:1].islower() and (verse_text_ends_hyphen(verse) or (
+            len(texte) < 0.7 * longueur and longueur + len(texte) <= 1.15 * plein))
         if not rejet:
             verse, longueur = ET.SubElement(element, qname("l")), len(texte)
         else:

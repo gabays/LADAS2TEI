@@ -363,3 +363,41 @@ def test_l_ordre_recu_est_garde_sur_demande(tmp_path):
     vues = lambda **o: [pb.get("facs")[-5] for pb in build_tei(files, TeiConversion(**o)).iter(f"{TEI}pb")]
     assert vues() == ["1", "2", "3"]
     assert vues(sort_pages=False) == ["1", "3", "2"]
+
+
+def test_article_de_liste_coupe_par_la_page(tmp_path):
+    # Litearchie (litearchiecontre00unse), p. 44-45 : « le hu¬ » restait dans l'<item>, « guenot » partait dans un <ab> a part,
+    # et le mot entier etait introuvable
+    body = convert(tmp_path, block("BT13", 300, "deux ennemis, le hu¬") + block("BT12", 310, "4") + block("BT8", 1400, "guenot,"),
+                   block("BT9", 50, "LIVRE SECOND.") + block("BT2", 300, "guenot, et le factieux.") + block("BT13", 600, "Autre article."))
+    items = list(body.iter(f"{TEI}item"))
+    assert len(items) == 2 and body.find(f".//{TEI}ab") is None
+    assert noms(items[0]) == ["note", "fw", "pb", "fw"] and "".join(items[0].itertext()).endswith("guenot, et le factieux.")
+
+
+def test_pages_blanches_au_milieu_d_un_paragraphe(tmp_path):
+    # Siege de Poitiers (bsb10178216), p. 83-86 : deux pages blanches entre « l'Abbeſ¬ » et « ſe »
+    body = convert(tmp_path, block("BT1", 300, "du pré l Abbeſ¬") + block("BT8", 1400, "L 2"), "", "",
+                   block("BT6", 50, "84") + block("BT2", 300, "ſe, pour tacher") + block("BT1", 700, "Ce iour"))
+    ps = list(body.iter(f"{TEI}p"))
+    assert len(ps) == 2 and noms(ps[0]) == ["fw", "pb", "pb", "pb", "milestone"]
+    assert [pb.get("facs") for pb in body.iter(f"{TEI}pb")] == [f"p_{i:03d}.xml" for i in (1, 2, 3, 4)]
+
+
+def test_image_au_milieu_d_un_paragraphe(tmp_path):
+    # Histoire au vray du meurtre (histoireavvraydv00unse), p. 58-60 : une gravure en pleine page coupe la phrase
+    body = convert(tmp_path, block("BT1", 300, "priſonnier du Roy, et"), block("BT14", 100) + block("BT15", 1300, "REPRESENTATION"),
+                   block("BT2", 300, "que ſ il branſloit"))
+    p = body.find(f".//{TEI}p")
+    assert noms(p) == ["pb", "figure", "pb"] and "".join(p.itertext()).endswith("que ſ il branſloit")
+
+
+def test_suite_apres_un_vers_reste_a_part(tmp_path):
+    body = convert(tmp_path, block("BT3", 300, "Lucis labaſcat munere,"), block("BT2", 300, "dict le Poëte"))
+    assert body.find(f".//{TEI}ab").get("rend") == "continued"
+
+
+def test_mot_coupe_dans_un_vers_a_cote_d_une_lettrine(tmp_path):
+    # Elegie du Puy (bsb10177869), p. 11 : « VILLE du Puy, de Lan¬ / guedoc seconde, » est un seul vers
+    body = convert(tmp_path, block("BT3", 300, "ILLE du Puy, de Lan¬", "guedoc ſeconde,", "Tu te peux dire auoir heu ce bon heur,"))
+    assert ["".join(v.itertext()) for v in body.iter(f"{TEI}l")] == ["ILLE du Puy, de Lan¬guedoc ſeconde,", "Tu te peux dire auoir heu ce bon heur,"]
